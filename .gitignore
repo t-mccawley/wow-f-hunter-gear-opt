@@ -1,0 +1,6 @@
+build/
+web/sim/
+node_modules/
+__pycache__/
+web/vendor/
+web/data/

@@ -1,0 +1,14 @@
+{
+  "name": "wow-f-hunter-gear-opt",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:vendor": "esbuild web/src/anthropic-entry.js --bundle --format=esm --minify --outfile=web/vendor/anthropic.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.8.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.10"
+  }
+}

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hunter Gear Planner</title>
+  <meta name="description" content="Sim every candidate upgrade for a WoW Forever Hunter, price it on the auction house, and rank what to chase first.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏹</text></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <h1>🏹 Hunter Gear Planner <span class="tag">WoW Forever</span></h1>
+      <p class="lede">Sims every candidate item against your current gear with the
+        <a href="https://github.com/wowsims/forever" target="_blank" rel="noopener">wowsims</a> engine, prices it on your
+        auction house, and asks Claude what to chase first.</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card">
+      <h2><span class="step">1</span> Your character</h2>
+      <label for="link">wowsims link <small>(Hunter sim → Export → Link, with your current gear)</small></label>
+      <textarea id="link" rows="3" placeholder="https://www.wowsims.com/forever/hunter/dps/#eF7t…" spellcheck="false"></textarea>
+      <div id="character" class="character" hidden></div>
+    </section>
+
+    <section class="card">
+      <h2><span class="step">2</span> Items to consider</h2>
+      <label for="items">One per line: item ID, Wowhead link, or exact name. Add <code>:suffixId</code> for a specific random
+        roll; without it every "of the …" roll is simmed and the best kept. Lines starting with <code>#</code> are ignored.</label>
+      <textarea id="items" rows="8" spellcheck="false" placeholder="16677&#10;Hand of Justice&#10;https://www.wowhead.com/classic/item=18323/satyrs-bow&#10;Devilsaur Gauntlets"></textarea>
+      <button type="button" class="link-btn" id="example-items">Use an example list</button>
+    </section>
+
+    <section class="card">
+      <h2><span class="step">3</span> Prices &amp; settings</h2>
+      <div class="grid">
+        <div>
+          <label for="market">Auction house</label>
+          <select id="market"></select>
+        </div>
+        <div id="house-wrap">
+          <label for="house">House</label>
+          <select id="house"><option value="all">All houses of this faction (median)</option></select>
+        </div>
+        <div>
+          <label for="iters">Sim iterations per item</label>
+          <select id="iters">
+            <option value="500">500 · fastest</option>
+            <option value="1000" selected>1,000 · default</option>
+            <option value="2500">2,500</option>
+            <option value="5000">5,000 · most precise</option>
+          </select>
+        </div>
+        <div>
+          <label for="gph">Your time is worth <small>(gold per hour)</small></label>
+          <input id="gph" type="number" min="0" step="1" value="25">
+        </div>
+      </div>
+      <details class="assumptions">
+        <summary>Crafter tip and time assumptions</summary>
+        <div class="grid">
+          <div><label for="tip-pct">Crafter tip (% of materials)</label><input id="tip-pct" type="number" min="0" step="1" value="10"></div>
+          <div><label for="tip-min">Minimum tip (gold)</label><input id="tip-min" type="number" min="0" step="0.5" value="1"></div>
+          <div><label for="tip-max">Maximum tip (gold)</label><input id="tip-max" type="number" min="0" step="1" value="50"></div>
+          <div><label for="dungeon-hours">Hours per dungeon run</label><input id="dungeon-hours" type="number" min="0" step="0.25" value="1"></div>
+          <div><label for="dungeon-drop">Dungeon boss drop chance (%)</label><input id="dungeon-drop" type="number" min="0.1" step="1" value="15"></div>
+          <div><label for="raid-hours">Hours per raid lockout</label><input id="raid-hours" type="number" min="0" step="0.5" value="3"></div>
+          <div><label for="raid-drop">Raid boss drop chance (%)</label><input id="raid-drop" type="number" min="0.1" step="1" value="12"></div>
+          <div><label for="quest-hours">Hours per quest reward</label><input id="quest-hours" type="number" min="0" step="0.25" value="1.5"></div>
+          <div><label for="rep-hours">Hours per reputation reward</label><input id="rep-hours" type="number" min="0" step="1" value="25"></div>
+          <div><label for="pvp-hours">Hours per PvP reward</label><input id="pvp-hours" type="number" min="0" step="1" value="40"></div>
+          <div><label for="world-hours">Hours to farm a world drop</label><input id="world-hours" type="number" min="0" step="1" value="50"></div>
+          <div><label for="buy-hours">Hours to buy / get crafted</label><input id="buy-hours" type="number" min="0" step="0.05" value="0.2"></div>
+        </div>
+        <label class="check"><input id="keep-enchants" type="checkbox" checked> Move the current slot's enchant onto the upgrade</label>
+      </details>
+      <button id="run" class="primary" type="button" disabled>Loading simulator…</button>
+      <div id="progress" class="progress" hidden><div class="bar"><span></span></div><p class="status"></p></div>
+    </section>
+
+    <section class="card" id="results-card" hidden>
+      <h2><span class="step">4</span> Upgrades</h2>
+      <p id="baseline" class="muted"></p>
+      <div class="toolbar">
+        <label class="check"><input id="show-all" type="checkbox"> Show items that aren't upgrades</label>
+        <label class="sort-mobile">Sort by
+          <select id="sort-mobile">
+            <option value="delta:-1">Biggest DPS gain</option>
+            <option value="value:-1">Best DPS per gold</option>
+            <option value="effGold:1">Cheapest total cost</option>
+            <option value="hours:1">Fastest to get</option>
+            <option value="rank:1">Claude's priority</option>
+            <option value="slot:1">Slot</option>
+          </select>
+        </label>
+        <span class="muted" id="price-note"></span>
+      </div>
+      <div class="table-scroll">
+        <table id="results">
+          <thead><tr>
+            <th data-sort="rank" title="Claude's priority">Pri.</th>
+            <th data-sort="name">Item</th>
+            <th data-sort="slot">Slot</th>
+            <th data-sort="delta" class="num">+DPS</th>
+            <th data-sort="pct" class="num">+%</th>
+            <th data-sort="howToGet">Where to get it</th>
+            <th data-sort="gold" class="num">Gold</th>
+            <th data-sort="hours" class="num">Time</th>
+            <th data-sort="effGold" class="num" title="Gold + hours × your gold per hour">Total cost</th>
+            <th data-sort="value" class="num" title="DPS gained per 100g of total cost">DPS/100g</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="muted small">Tap a column to sort. DPS is simmed with the same random seed for every item, so differences
+        between rows are more precise than the ± on the baseline. Time and gold for drops are estimates from the
+        assumptions above.</p>
+    </section>
+
+    <section class="card" id="llm-card" hidden>
+      <h2><span class="step">5</span> What to chase first <small>(Claude)</small></h2>
+      <p class="muted small">Uses your own Anthropic API key, sent only from this browser straight to the Anthropic API.
+        Each recommendation costs a few cents.</p>
+      <div class="grid">
+        <div><label for="api-key">Anthropic API key</label><input id="api-key" type="password" autocomplete="off" placeholder="sk-ant-…"></div>
+        <div class="end"><label class="check"><input id="remember-key" type="checkbox"> Remember on this device</label></div>
+      </div>
+      <button id="ask" class="primary" type="button">Get Claude's recommendation</button>
+      <div id="llm-out" class="llm-out"></div>
+    </section>
+  </main>
+
+  <footer class="wrap small muted">
+    <p>Simulation by <a href="https://github.com/wowsims/forever" target="_blank" rel="noopener">wowsims/forever</a> (MIT) ·
+      Prices from <a href="https://forever-ah.com" target="_blank" rel="noopener">Forever AH</a> (Blizzard Battle.net API) and
+      <a href="https://auctionhouse.fyi" target="_blank" rel="noopener">auctionhouse.fyi</a> (player scans) ·
+      Recommendations by Claude · Icons via Wowhead. Not affiliated with Blizzard Entertainment.
+      <span id="build-info"></span></p>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

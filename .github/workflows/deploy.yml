@@ -1,0 +1,68 @@
+name: Build and deploy site
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 * * * *" # hourly: refresh the PvP/RP price snapshots and recipe data
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache simulator build
+        id: wasm-cache
+        uses: actions/cache@v4
+        with:
+          path: web/sim
+          key: wasm-${{ hashFiles('sim/WOWSIMS_REF', 'sim/gearopt/**', 'scripts/build-wasm.sh') }}
+
+      - uses: actions/setup-go@v5
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        with:
+          go-version: "1.27.x"
+          cache: false
+
+      - name: Build simulator (Go → WebAssembly)
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq protobuf-compiler
+          ./scripts/build-wasm.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Bundle Anthropic SDK for the browser
+        run: npm ci && npm run build:vendor
+
+      - name: Fetch price snapshots and recipes
+        run: python3 scripts/ah_prices.py snapshot --out web/data
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
