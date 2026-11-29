@@ -592,7 +592,7 @@ function rowHtml(r) {
   const i = r.info;
   const warns = (r.warnings || []).map((w) => `<span class="sub warn">⚠️ ${esc(w)}</span>`).join("");
   const itemCell = `<div class="item-cell">${i.icon ? `<img src="${iconUrl(i.icon)}" alt="" loading="lazy">` : ""}<div>
-    ${r.warnings?.length ? `<span title="${esc(r.warnings.join("; "))}">⚠️ </span>` : ""}${i.id ? `<a class="q-${esc(i.quality)}" href="${itemUrl(i)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : `<strong>${esc(r.name)}</strong>`}
+    ${r.warnings?.length ? `<span title="${esc(r.warnings.join("; "))}">⚠️ </span>` : ""}${i.id ? `<button type="button" class="item-name q-${esc(i.quality)}" data-id="${i.id}" data-suffix="${i.suffix || ""}" aria-expanded="false">${esc(r.name)}</button><a class="wh-link" href="${itemUrl(i)}" target="_blank" rel="noopener" aria-label="Open ${esc(r.name)} on Wowhead" title="Open on Wowhead">↗</a>` : `<strong>${esc(r.name)}</strong>`}
     ${i.ilvl ? `<span class="sub">ilvl ${i.ilvl}${i.reqLevel ? ` · req ${i.reqLevel}` : ""}${i.setName ? ` · ${esc(i.setName)}` : ""}${r.replaces ? ` · replaces ${esc(r.replaces)}` : ""}</span>` : ""}
     ${warns}${r.reason ? `<span class="sub">💡 ${esc(r.reason)}</span>` : ""}</div></div>`;
   if (r.error) {
@@ -667,6 +667,68 @@ function renderSets() {
     <td data-label="Bonus" class="num ${s.bonus > 0.5 ? "pos" : ""}">${s.bonus >= 0 ? "+" : ""}${s.bonus.toFixed(1)}</td>
     <td data-label="Total cost" class="num">${Math.round(s.effGold).toLocaleString()}g<span class="sub">${s.gold ? fmtGold(s.gold) + " + " : ""}${fmtHours(s.hours)}</span></td>
     <td data-label="DPS/100g" class="num">${s.value == null ? "—" : s.value.toFixed(s.value < 10 ? 2 : 1)}</td></tr>`).join("");
+}
+
+// ----------------------------------------------------------------------------- Wowhead tooltips
+const tooltipCache = new Map();
+const ALLOWED_TAGS = new Set(["TABLE", "TBODY", "TR", "TD", "TH", "SPAN", "B", "BR", "DIV", "A", "SMALL", "I", "EM", "STRONG"]);
+
+/** Wowhead's tooltip HTML reduced to safe markup: allowed tags, class attributes, Wowhead links only. */
+function sanitizeTooltip(html) {
+  const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
+  const clean = (node) => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === Node.COMMENT_NODE) { child.remove(); continue; }
+      if (child.nodeType !== Node.ELEMENT_NODE) continue;
+      if (!ALLOWED_TAGS.has(child.tagName)) {
+        if (["SCRIPT", "STYLE", "IFRAME", "OBJECT", "IMG", "SVG"].includes(child.tagName)) { child.remove(); continue; }
+        child.replaceWith(...child.childNodes);
+        continue;
+      }
+      const cls = child.getAttribute("class");
+      const href = child.tagName === "A" ? child.getAttribute("href") : null;
+      for (const attr of [...child.attributes]) child.removeAttribute(attr.name);
+      if (cls) child.setAttribute("class", cls);
+      if (href && /^\/[^/]/.test(href)) {
+        child.setAttribute("href", `https://www.wowhead.com${href}`);
+        child.setAttribute("target", "_blank");
+        child.setAttribute("rel", "noopener");
+      }
+      clean(child);
+    }
+  };
+  clean(doc.body.firstChild);
+  return doc.body.firstChild.innerHTML;
+}
+
+function fetchTooltip(id, suffix) {
+  const key = `${id}:${suffix || ""}`;
+  if (!tooltipCache.has(key)) {
+    const url = `https://nether.wowhead.com/forever/tooltip/item/${id}${suffix ? `?rand=${suffix}` : ""}`;
+    tooltipCache.set(key, fetch(url).then((r) => {
+      if (!r.ok) throw new Error(`Wowhead returned ${r.status}`);
+      return r.json();
+    }).then((j) => sanitizeTooltip(j.tooltip || "")).catch((e) => { tooltipCache.delete(key); throw e; }));
+  }
+  return tooltipCache.get(key);
+}
+
+async function toggleTooltip(btn) {
+  const cell = btn.closest(".item-cell > div") || btn.parentElement;
+  const open = cell.querySelector(":scope > .wh-tip");
+  if (open) { open.remove(); btn.setAttribute("aria-expanded", "false"); return; }
+  const tip = document.createElement("div");
+  tip.className = "wh-tip";
+  tip.setAttribute("role", "region");
+  tip.setAttribute("aria-label", `${btn.textContent} tooltip from Wowhead`);
+  tip.innerHTML = `<span class="loading">Loading from Wowhead…</span>`;
+  cell.appendChild(tip);
+  btn.setAttribute("aria-expanded", "true");
+  try {
+    tip.innerHTML = await fetchTooltip(btn.dataset.id, btn.dataset.suffix);
+  } catch (e) {
+    tip.innerHTML = `<span class="err">Couldn't load the Wowhead tooltip (${esc(e.message)}).</span>`;
+  }
 }
 
 // ----------------------------------------------------------------------------- Claude
@@ -765,6 +827,10 @@ async function init() {
   $("example-items").addEventListener("click", () => { $("items").value = EXAMPLE_ITEMS; store.set("items", EXAMPLE_ITEMS); });
   $("show-all").addEventListener("change", renderTable);
   $("slot-filter").addEventListener("change", renderTable);
+  document.querySelector("#results tbody").addEventListener("click", (e) => {
+    const btn = e.target.closest(".item-name");
+    if (btn) toggleTooltip(btn);
+  });
   $("sort-mobile").addEventListener("change", () => {
     const [key, dir] = $("sort-mobile").value.split(":");
     state.sort = { key, dir: Number(dir) };

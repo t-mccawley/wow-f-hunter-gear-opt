@@ -140,7 +140,7 @@
     </section>
 
     <section class="card" id="results-card" hidden>
-      <h2 class="card-head"><button type="button" aria-expanded="true"><span class="step">4</span> Upgrades<span class="chev" aria-hidden="true"></span></button></h2>
+      <h2 class="card-head"><button type="button" aria-expanded="true"><span class="step">4</span> Results<span class="chev" aria-hidden="true"></span></button></h2>
       <div class="card-body">
         <p id="baseline" class="muted"></p>
         <div class="toolbar">
@@ -152,45 +152,56 @@
               <option>Finger</option><option>Trinket</option><option>Weapon</option><option>Ranged</option>
             </select>
           </label>
-          <label class="inline sort-mobile">Sort by
+          <label class="inline">Sort by
             <select id="sort-mobile">
               <option value="delta:-1">Biggest DPS gain</option>
+              <option value="pct:-1">Biggest DPS gain (%)</option>
               <option value="value:-1">Best DPS per 100g</option>
               <option value="effGold:1">Cheapest total cost</option>
+              <option value="gold:1">Cheapest gold</option>
               <option value="hours:1">Fastest to get</option>
               <option value="rank:1">Claude's priority</option>
               <option value="slot:1">Slot</option>
+              <option value="name:1">Name</option>
             </select>
           </label>
           <label class="check"><input id="show-all" type="checkbox"> Show items that aren't upgrades</label>
         </div>
         <p class="muted small" id="price-note"></p>
-        <div class="table-scroll">
-          <table id="results">
-            <thead><tr>
-              <th data-sort="rank" title="Claude's priority">Pri.</th>
-              <th data-sort="name">Item</th>
-              <th data-sort="slot">Slot</th>
-              <th data-sort="delta" class="num">+DPS</th>
-              <th data-sort="pct" class="num">+%</th>
-              <th data-sort="howToGet">Where to get it</th>
-              <th data-sort="gold" class="num">Gold</th>
-              <th data-sort="hours" class="num">Time</th>
-              <th data-sort="effGold" class="num" title="Gold + hours × your gold per hour">Total cost</th>
-              <th data-sort="value" class="num" title="DPS gained per 100g of total cost">DPS/100g</th>
-            </tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
 
         <figure class="chart" id="chart" aria-labelledby="chart-title">
           <figcaption id="chart-title"></figcaption>
           <div class="bars" role="list"></div>
-          <p class="muted small chart-note">Follows the table's slot filter and sort column. Tap a bar for details.</p>
+          <p class="muted small chart-note">Follows the slot filter and sort above. Tap a bar for details.</p>
         </figure>
 
-        <div id="sets" hidden>
-          <h3>Item sets</h3>
+        <details class="subsection" id="item-list" open>
+          <summary><h3>Item List</h3><span class="chev" aria-hidden="true"></span></summary>
+          <p class="muted small">Tap an item's name for its Wowhead tooltip; the <span aria-hidden="true">↗</span> icon opens Wowhead.
+            Tap a column heading to sort.</p>
+          <div class="table-scroll">
+            <table id="results">
+              <thead><tr>
+                <th data-sort="rank" title="Claude's priority">Pri.</th>
+                <th data-sort="name">Item</th>
+                <th data-sort="slot">Slot</th>
+                <th data-sort="delta" class="num">+DPS</th>
+                <th data-sort="pct" class="num">+%</th>
+                <th data-sort="howToGet">Where to get it</th>
+                <th data-sort="gold" class="num">Gold</th>
+                <th data-sort="hours" class="num">Time</th>
+                <th data-sort="effGold" class="num" title="Gold + hours × your gold per hour">Total cost</th>
+                <th data-sort="value" class="num" title="DPS gained per 100g of total cost">DPS/100g</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="muted small">DPS is simmed with the same random seed for every item, so differences between rows are more
+            precise than the ± on the baseline. Time and gold for drops are estimates: see Advanced settings.</p>
+        </details>
+
+        <details class="subsection" id="sets" open hidden>
+          <summary><h3>Set Bonuses</h3><span class="chev" aria-hidden="true"></span></summary>
           <p class="muted small">Each row sims the set's candidate pieces <em>together</em>, the best ones first, so set bonuses are
             included. "Bonus" is how much more the pieces give together than the sum of their single-item gains.</p>
           <div class="table-scroll">
@@ -199,9 +210,7 @@
               <tbody></tbody>
             </table>
           </div>
-        </div>
-        <p class="muted small">Tap a column to sort. DPS is simmed with the same random seed for every item, so differences
-          between rows are more precise than the ± on the baseline. Time and gold for drops are estimates: see Advanced settings.</p>
+        </details>
       </div>
     </section>
 
