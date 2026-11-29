@@ -206,6 +206,9 @@ type Source struct {
 	Prof   string `json:"profession,omitempty"`
 	Spell  int32  `json:"spellId,omitempty"`
 	RepLvl string `json:"repLevel,omitempty"`
+	NpcID  int32  `json:"npcId,omitempty"`
+	Npc    string `json:"npc,omitempty"`
+	Trash  bool   `json:"trash,omitempty"`
 }
 
 type ItemInfo struct {
@@ -226,6 +229,10 @@ type ItemInfo struct {
 	SuffixOpts  []int32   `json:"suffixOptions,omitempty"`
 	SwapOptions [][]Swap  `json:"swapOptions,omitempty"` // each option is one way to equip it
 	Equipped    *EquipRef `json:"equipped,omitempty"`
+	SetName     string    `json:"setName,omitempty"`
+	SetID       int32     `json:"setId,omitempty"`
+	Ranged      bool      `json:"ranged,omitempty"`        // bow/gun/crossbow/thrown slot item
+	ReqProf     string    `json:"reqProfession,omitempty"` // profession needed to equip
 }
 
 type EquipRef struct {
@@ -260,7 +267,9 @@ func (d *db) sources(it *proto.UIItem) []Source {
 			dr := s.Drop
 			zone := d.zoneName(dr.ZoneId)
 			who := dr.OtherName
+			npc := ""
 			if n := d.npcs[dr.NpcId]; n != nil {
+				npc = n.Name
 				who = n.Name
 				if zone == "" {
 					zone = d.zoneName(n.ZoneId)
@@ -276,7 +285,8 @@ func (d *db) sources(it *proto.UIItem) []Source {
 			if dr.Category != "" {
 				txt += " (" + dr.Category + ")"
 			}
-			out = append(out, Source{Kind: "drop", Text: txt, Zone: zone, Raid: dr.Difficulty == proto.DungeonDifficulty_DifficultyRaid})
+			out = append(out, Source{Kind: "drop", Text: txt, Zone: zone, Raid: dr.Difficulty == proto.DungeonDifficulty_DifficultyRaid,
+				NpcID: dr.NpcId, Npc: npc, Trash: strings.EqualFold(dr.OtherName, "Trash")})
 		case *proto.UIItemSource_Quest:
 			zone := d.zoneName(s.Quest.ZoneId)
 			txt := "Quest: " + s.Quest.Name
@@ -367,7 +377,11 @@ func (d *db) info(it *proto.UIItem, sfx int32) ItemInfo {
 	info := ItemInfo{
 		ID: it.Id, Suffix: sfx, Name: it.Name, Icon: it.Icon, Ilvl: it.Ilvl, ReqLvl: it.ReqLvl, Phase: it.Phase,
 		Quality: trimEnum(it.Quality.String(), "ItemQuality"), SlotName: slotNames[it.Type], Sources: d.sources(it),
-		SuffixOpts: it.RandomSuffixOptions,
+		SuffixOpts: it.RandomSuffixOptions, SetName: it.SetName, SetID: it.SetId,
+		Ranged: it.Type == proto.ItemType_ItemTypeRanged,
+	}
+	if it.RequiredProfession != proto.Profession_ProfessionUnknown {
+		info.ReqProf = trimEnum(it.RequiredProfession.String(), "Profession")
 	}
 	if info.Ilvl == 0 {
 		if base := it.ScalingOptions[0]; base != nil {

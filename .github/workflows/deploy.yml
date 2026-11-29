@@ -50,7 +50,9 @@ jobs:
         run: npm ci && npm run build:vendor
 
       - name: Fetch price snapshots and recipes
-        run: python3 scripts/ah_prices.py snapshot --out web/data
+        run: |
+          python3 scripts/ah_prices.py snapshot --out web/data
+          cp data/*.json web/data/
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

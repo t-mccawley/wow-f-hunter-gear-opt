@@ -5,29 +5,32 @@ const SLOT_NAMES = ["Head", "Neck", "Shoulder", "Back", "Chest", "Wrist", "Hands
   "Ring 1", "Ring 2", "Trinket 1", "Trinket 2", "Main hand", "Off hand", "Ranged"];
 const EXAMPLE_ITEMS = `# Example pre-raid Hunter upgrades — replace with your own list
 Beaststalker's Cap
+Beastmaster's Cap
+Beaststalker's Tunic
+Beastmaster's Tunic
 Mark of Fordring
 Truestrike Shoulders
-Cadaverous Armor
 Devilsaur Gauntlets
 Devilsaur Leggings
+Ranger's Belt
 Blackstone Ring
 Painweaver Band
 Hand of Justice
 Blackhand's Breadth
 Satyr's Bow
 Blackcrow
-Dal'Rend's Sacred Charge
-Dal'Rend's Tribal Guardian
-Barbarous Blade
-Bloodmail Boots`;
+Legionite Glaive
+Barbarous Blade`;
 
 // ----------------------------------------------------------------------------- storage (per-device conveniences)
 const store = {
   get(k) { try { return localStorage.getItem(`hgp:${k}`); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem(`hgp:${k}`) : localStorage.setItem(`hgp:${k}`, v); } catch { /* private mode */ } },
 };
-const PERSIST = ["link", "items", "market", "iters", "gph", "tip-pct", "tip-min", "tip-max", "dungeon-hours", "dungeon-drop",
-  "raid-hours", "raid-drop", "quest-hours", "rep-hours", "pvp-hours", "world-hours", "buy-hours"];
+const PERSIST = ["link", "items", "market", "iters", "gph", "tip-pct", "tip-min", "tip-max", "dungeon-hours", "ten-hours",
+  "dungeon-drop", "trash-drop", "comp-5", "comp-10", "comp-5r", "comp-10r", "reals-have", "reals-rate", "reals-day",
+  "t05-done", "ad-hours", "raid-hours", "raid-drop", "quest-hours", "rep-hours", "pvp-hours", "world-hours", "buy-hours"];
+const PERSIST_CHECKS = ["ad-honored", "keep-enchants"];
 
 // ----------------------------------------------------------------------------- simulator (WebAssembly in workers)
 class Engine {
@@ -39,7 +42,7 @@ class Engine {
     if (!res.ok) throw new Error(`couldn't download the simulator (${res.status})`);
     let bytes;
     if (res.headers.get("content-encoding")?.includes("gzip")) {
-      bytes = await res.arrayBuffer(); // the server already decompressed it
+      bytes = await res.arrayBuffer();
     } else {
       bytes = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
     }
@@ -69,7 +72,7 @@ class Engine {
     this.pending.delete(data.id);
     if (!p) return;
     if (data.error) p.reject(new Error(data.error)); else p.resolve(data.ok);
-    if (!this.idle.includes(w) && this.workers.includes(w) && w.busy) { w.busy = false; this.idle.push(w); this.#pump(); }
+    if (w.busy) { w.busy = false; this.idle.push(w); this.#pump(); }
   }
 
   #pump() {
@@ -90,13 +93,25 @@ class Engine {
 }
 const engine = new Engine();
 
+// ----------------------------------------------------------------------------- static data
+const loadJSON = (path, fallback) => fetch(path, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : fallback)).catch(() => fallback);
+let dataPromise = null;
+function staticData() {
+  dataPromise = dataPromise || Promise.all([
+    loadJSON("data/drop_rates.json", { items: {} }),
+    loadJSON("data/forever_sources.json", { reals: { items: {}, dungeons: {} }, tier05: { parts: {}, upgrades: {} }, tenManBosses: { names: [] } }),
+    recipes(),
+  ]).then(([drops, forever, rec]) => ({ drops: drops.items || {}, forever, recipes: rec }));
+  return dataPromise;
+}
+
 // ----------------------------------------------------------------------------- UI helpers
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const num = (id) => Number($(id).value) || 0;
 const iconUrl = (icon) => icon ? `https://wow.zamimg.com/images/wow/icons/medium/${encodeURIComponent(icon)}.jpg` : "";
-const itemUrl = (info) => `https://www.wowhead.com/classic/item=${info.id}${info.suffix ? `?rand=${info.suffix}` : ""}`;
+const itemUrl = (info) => `https://www.wowhead.com/forever/item=${info.id}${info.suffix ? `?rand=${info.suffix}` : ""}`;
 function fmtHours(h) {
-  if (h == null) return "—";
+  if (h == null || !Number.isFinite(h)) return "—";
   if (h < 1) return `${Math.max(5, Math.round(h * 60 / 5) * 5)} min`;
   if (h < 10) return `${h.toFixed(1)} h`;
   return `${Math.round(h)} h`;
@@ -108,13 +123,19 @@ function setProgress(frac, text, isError = false) {
   s.textContent = text;
   s.classList.toggle("error", isError);
 }
+const SLOT_GROUP = { "Two-Hand": "Weapon" };
+const slotGroup = (info) => SLOT_GROUP[info.slotName] || info.slotName || "";
 
-function assumptions() {
+function settings() {
   return {
     goldPerHour: num("gph"), tipPct: num("tip-pct"), tipMinGold: num("tip-min"), tipMaxGold: num("tip-max"),
-    dungeonRunHours: num("dungeon-hours"), dungeonDropPct: num("dungeon-drop") || 15, raidLockoutHours: num("raid-hours"),
-    raidDropPct: num("raid-drop") || 12, questHours: num("quest-hours"), repHours: num("rep-hours"), pvpHours: num("pvp-hours"),
-    worldDropHours: num("world-hours"), buyHours: num("buy-hours"),
+    dungeonRunHours: num("dungeon-hours"), tenManRunHours: num("ten-hours"),
+    assumedBossDropPct: num("dungeon-drop") || 15, assumedTrashDropPctPerRun: num("trash-drop") || 2,
+    othersRolling5: num("comp-5"), othersRolling10: num("comp-10"), othersRollingRanged5: num("comp-5r"), othersRollingRanged10: num("comp-10r"),
+    realsHave: num("reals-have"), realsPerHour: num("reals-rate") || 11, realsPerDay: num("reals-day") || 60,
+    tier05PartsDone: num("t05-done"), argentDawnHonored: $("ad-honored").checked, hoursToArgentDawnHonored: num("ad-hours"),
+    raidLockoutHours: num("raid-hours"), raidDropPct: num("raid-drop") || 12, questHours: num("quest-hours"),
+    repHours: num("rep-hours"), pvpHours: num("pvp-hours"), worldDropHours: num("world-hours"), buyHours: num("buy-hours"),
   };
 }
 
@@ -132,54 +153,136 @@ function craftCost(recipe, prices, A) {
   return { mats, tip, total: mats + tip, complete, lines };
 }
 
-/** Every way to get the item, with gold (copper) and hours; the cheapest by total cost is used. */
-function acquisition(info, ctx, A) {
+/** Drop chance for an item from a boss/trash source: Wowhead data when we have it, else the assumption. */
+function dropChance(info, s, ctx, A) {
+  const d = ctx.drops[String(info.id)];
+  const rows = d?.drops || [];
+  const hit = rows.find((r) => (s.npcId && r.npcId === s.npcId) || (s.npc && r.npc === s.npc)) || (rows.length === 1 && !s.trash ? rows[0] : null);
+  if (hit?.chance) return { pct: hit.chance, from: "Wowhead", outof: hit.outof };
+  return { pct: s.trash ? A.assumedTrashDropPctPerRun : A.assumedBossDropPct, from: "assumed" };
+}
+
+const effOf = (o, A) => (o.gold == null || o.blocked ? Infinity : o.gold / 1e4 + o.hours * A.goldPerHour);
+
+/** Every way to get the item, with gold (copper), hours and notes; the cheapest by total cost wins. */
+function acquisition(info, ctx, A, depth = 0) {
   const opts = [];
+  const warnings = [];
   const price = ctx.prices.get(info.id);
+  const dropInfo = ctx.drops[String(info.id)];
+  const profs = ctx.professions;
   if (price?.buy) {
-    opts.push({ kind: "ah", text: `Buy on the AH (${price.quantity ?? "?"} listed${price.houses ? ` across ${price.houses} houses` : ""})`, gold: price.buy, hours: A.buyHours });
+    opts.push({ kind: "ah", text: `Buy on the AH (${price.quantity ?? "?"} listed${price.houses ? ` across ${price.houses} houses` : ""})`, gold: price.buy, hours: A.buyHours, where: "Auction house" });
   }
+  const realsCost = ctx.forever.reals?.items?.[String(info.id)];
+  const t05 = ctx.forever.tier05?.upgrades?.[String(info.id)];
   for (const s of info.sources || []) {
     switch (s.kind) {
       case "crafted": {
+        const lacks = s.profession && !profs.includes(s.profession);
+        const bop = dropInfo?.bop ?? (price?.buy ? false : null);
+        const blocked = lacks && bop === true;
+        if (lacks && bop !== false) {
+          warnings.push(bop === true
+            ? `Bind on Pickup and needs ${s.profession}, which your character doesn't have`
+            : `Needs ${s.profession} to craft; binding unknown (not on the AH) — may be Bind on Pickup`);
+        }
         const r = ctx.recipes[info.id];
         if (r) {
           const c = craftCost(r, ctx.prices, A);
           opts.push({
-            kind: "craft", text: `Crafted (${s.profession}): materials ${fmtGold(c.mats)} + tip ${fmtGold(c.tip)}${c.complete ? "" : " — some materials unpriced"}`,
+            kind: "craft", blocked, where: "Crafted",
+            text: `Crafted (${s.profession}): materials ${fmtGold(c.mats)} + tip ${fmtGold(c.tip)}${c.complete ? "" : " — some materials unpriced"}${blocked ? ` — you'd need ${s.profession}` : ""}`,
             gold: c.total, hours: A.buyHours, detail: c.lines.map((g) => `${g.qty} × ${g.name} @ ${fmtGold(g.unit)}${g.vendor ? " (vendor)" : ""}`),
           });
         } else {
-          opts.push({ kind: "craft", text: `Crafted (${s.profession}) — no recipe price data`, gold: null, hours: A.buyHours });
+          opts.push({ kind: "craft", blocked, where: "Crafted", text: `Crafted (${s.profession}) — no recipe price data`, gold: null, hours: A.buyHours });
         }
         break;
       }
       case "drop": {
         const world = !s.zone || /world drop/i.test(s.text);
-        if (world) { opts.push({ kind: "drop", text: `${s.text} (world drop)`, gold: 0, hours: A.worldDropHours }); break; }
+        if (world) { opts.push({ kind: "drop", text: `${s.text} (world drop)`, gold: 0, hours: A.worldDropHours, where: "World" }); break; }
         if (s.raid) {
           const kills = Math.ceil(100 / A.raidDropPct);
-          opts.push({ kind: "raid", text: `${s.text} · ~${kills} lockouts (${kills} weeks) at ${A.raidDropPct}%`, gold: 0, hours: kills * A.raidLockoutHours, weeks: kills });
-        } else {
-          const runs = Math.ceil(100 / A.dungeonDropPct);
-          opts.push({ kind: "dungeon", text: `${s.text} · ~${runs} runs at ${A.dungeonDropPct}%`, gold: 0, hours: runs * A.dungeonRunHours });
+          opts.push({ kind: "raid", text: `${s.text} · ~${kills} lockouts at ${A.raidDropPct}%`, gold: 0, hours: kills * A.raidLockoutHours, weeks: kills, where: s.zone });
+          break;
         }
+        const chance = dropChance(info, s, ctx, A);
+        const tenMan = (ctx.forever.tenManBosses?.names || []).includes(s.npc);
+        const others = info.ranged ? (tenMan ? A.othersRollingRanged10 : A.othersRollingRanged5) : (tenMan ? A.othersRolling10 : A.othersRolling5);
+        const runs = (1 + others) / (chance.pct / 100);
+        const where = tenMan ? "Upper Blackrock Spire" : s.zone;
+        opts.push({
+          kind: "dungeon", where, dropFrom: chance.from, runs,
+          text: `${s.text}${tenMan ? " (10-player)" : ""} · ${chance.pct}% ${s.trash ? "per run" : "drop"}`,
+          badge: chance.from,
+          detail: [`${chance.pct}% drop chance (${chance.from === "Wowhead" ? `Wowhead${chance.outof ? `, ${chance.outof.toLocaleString()} kills` : ""}` : "assumed — no Wowhead data yet"})`,
+            `${others} other${others === 1 ? "" : "s"} rolling → ~${Math.ceil(runs)} runs × ${tenMan ? A.tenManRunHours : A.dungeonRunHours} h`],
+          gold: 0, hours: runs * (tenMan ? A.tenManRunHours : A.dungeonRunHours),
+        });
         break;
       }
-      case "quest": opts.push({ kind: "quest", text: s.text, gold: 0, hours: A.questHours }); break;
-      case "vendor": opts.push({ kind: "vendor", text: s.text, gold: ctx.vendor.get(info.id) ?? null, hours: A.buyHours + 0.3 }); break;
-      case "rep": opts.push({ kind: "rep", text: s.text, gold: 0, hours: A.repHours }); break;
-      case "pvp": opts.push({ kind: "pvp", text: s.text, gold: 0, hours: A.pvpHours }); break;
+      case "quest": opts.push({ kind: "quest", text: s.text, gold: 0, hours: A.questHours, where: s.zone || "Quest" }); break;
+      case "vendor": {
+        if (realsCost && /Pix Xizzix/.test(s.text)) {
+          const need = Math.max(0, realsCost - A.realsHave);
+          const hours = need / A.realsPerHour;
+          const days = Math.ceil(need / A.realsPerDay);
+          opts.push({
+            kind: "reals", where: "Reals farming", gold: 0, hours, days,
+            text: `Pix Xizzix (Booty Bay): ${realsCost} Tarnished Undermine Reals`,
+            detail: [`You have ${A.realsHave}; need ${need} more`, need ? `~${hours.toFixed(1)} h at ${A.realsPerHour} Reals/hour, at least ${days} day${days === 1 ? "" : "s"} (bosses drop Reals once per day)` : "Already affordable",
+              "Reals are shared: buying several Reals items needs their combined cost (max 165 held)"],
+          });
+          break;
+        }
+        if (t05) {
+          if (depth > 0) break;
+          opts.push(tier05Option(info, t05, ctx, A));
+          break;
+        }
+        opts.push({ kind: "vendor", text: s.text, gold: ctx.vendor.get(info.id) ?? null, hours: A.buyHours + 0.3, where: s.zone || "Vendor" });
+        break;
+      }
+      case "rep": opts.push({ kind: "rep", text: s.text, gold: 0, hours: A.repHours, where: "Reputation" }); break;
+      case "pvp": opts.push({ kind: "pvp", text: s.text, gold: 0, hours: A.pvpHours, where: "Battlegrounds" }); break;
     }
   }
-  const eff = (o) => (o.gold ?? 0) / 1e4 + o.hours * A.goldPerHour + (o.gold == null ? 1e6 : 0);
-  opts.sort((a, b) => eff(a) - eff(b));
+  if (info.reqProfession && !profs.includes(info.reqProfession)) warnings.push(`Needs ${info.reqProfession} to equip`);
+  opts.sort((a, b) => effOf(a, A) - effOf(b, A));
   const best = opts[0] || null;
-  return { opts, best, effGold: best && best.gold !== null ? eff(best) : (best ? best.hours * A.goldPerHour : null) };
+  const effGold = best && Number.isFinite(effOf(best, A)) ? effOf(best, A) : (best && best.gold == null && !best.blocked ? best.hours * A.goldPerHour : null);
+  return { opts, best, effGold, warnings };
+}
+
+/** Tier 0.5 upgrade: the Tier 0 piece (its own cheapest source) + every chain part not yet done up to this one. */
+function tier05Option(info, t05, ctx, A) {
+  const parts = ctx.forever.tier05.parts;
+  const baseInfo = ctx.baseInfos.get(t05.from);
+  const base = baseInfo ? acquisition(baseInfo, ctx, A, 1) : null;
+  const todo = Object.keys(parts).map(Number).filter((p) => p <= t05.part && p > A.tier05PartsDone).sort();
+  let gold = base?.best?.gold ?? 0, hours = base?.best?.hours ?? 0;
+  const detail = [`Turn in ${baseInfo?.name || `item ${t05.from}`}: ${base?.best ? `${base.best.text} (${base.best.gold ? fmtGold(base.best.gold) + ", " : ""}${fmtHours(base.best.hours)})` : "source unknown"}`];
+  if (base?.best?.detail) detail.push(...base.best.detail.map((d) => `  ${d}`));
+  let needsAD = false;
+  for (const p of todo) {
+    const part = parts[p];
+    gold += part.gold * 1e4;
+    hours += part.hours;
+    needsAD = needsAD || part.needsArgentDawnHonored;
+    detail.push(`${part.name}: ~${part.gold}g, ~${part.hours} h — ${part.note}`);
+  }
+  if (needsAD && !A.argentDawnHonored) { hours += A.hoursToArgentDawnHonored; detail.push(`Reach Honored with Argent Dawn: ~${A.hoursToArgentDawnHonored} h`); }
+  if (!todo.length) detail.push("Chain parts already done");
+  return {
+    kind: "tier05", where: "Tier 0.5 quest chain", gold, hours, detail, todo, base: base?.best, baseId: t05.from, needsAD,
+    text: `Tier 0.5 upgrade (${parts[t05.part]?.name || `part ${t05.part}`}) from ${baseInfo?.name || "Tier 0 piece"}${todo.length > 1 ? ` · includes ${todo.length} chain parts` : ""}`,
+  };
 }
 
 // ----------------------------------------------------------------------------- state
-const state = { character: null, baseline: null, rows: [], sort: { key: "delta", dir: -1 }, ranking: null };
+const state = { character: null, baseline: null, rows: [], setRows: [], sort: { key: "delta", dir: -1 }, ranking: null, plan: null };
 
 // ----------------------------------------------------------------------------- run
 async function run() {
@@ -195,12 +298,19 @@ async function run() {
     const iterations = Number($("iters").value);
     const seed = 1 + Math.floor(Math.random() * 2 ** 30);
     const keepEnchants = $("keep-enchants").checked;
+    const data = await staticData();
 
     setProgress(0, "Reading your character…");
     const ch = await engine.call("gearoptDecode", link);
     state.character = ch;
     renderCharacter(ch);
     const resolved = await engine.call("gearoptResolve", { settings: ch.settings, queries });
+    // Tier 0 pieces that Tier 0.5 upgrades consume (for their sources and prices).
+    const baseIds = [...new Set(resolved.map((i) => data.forever.tier05?.upgrades?.[String(i.id)]?.from).filter(Boolean))];
+    const baseInfos = new Map();
+    if (baseIds.length) {
+      for (const b of await engine.call("gearoptResolve", { settings: ch.settings, queries: baseIds.map(String) })) baseInfos.set(b.id, b);
+    }
 
     const tasks = [];
     for (const info of resolved) {
@@ -208,17 +318,16 @@ async function run() {
       for (const swaps of info.swapOptions || []) tasks.push({ info, swaps });
     }
     let done = 0;
-    const total = tasks.length + 1;
-    const tick = () => setProgress(++done / total, `Simulating ${done}/${total} on ${engine.threads} thread${engine.threads > 1 ? "s" : ""}…`);
+    let total = tasks.length + 1;
+    const tick = (what) => setProgress(++done / total, `Simulating ${what} ${done}/${total} on ${engine.threads} thread${engine.threads > 1 ? "s" : ""}…`);
     setProgress(0, `Simulating 0/${total}…`);
     const simArgs = (swaps) => ({ settings: ch.settings, swaps, iterations, seed, keepEnchants });
-    const basePromise = engine.call("gearoptSim", simArgs([])).then((r) => { tick(); return r; });
-    const results = await Promise.all(tasks.map((t) => engine.call("gearoptSim", simArgs(t.swaps)).then((r) => { tick(); return { ...t, r }; })));
+    const basePromise = engine.call("gearoptSim", simArgs([])).then((r) => { tick("items"); return r; });
+    const results = await Promise.all(tasks.map((t) => engine.call("gearoptSim", simArgs(t.swaps)).then((r) => { tick("items"); return { ...t, r }; })));
     const base = await basePromise;
     if (base.error) throw new Error(`Baseline sim failed: ${base.error}`);
     state.baseline = { ...base, iterations };
 
-    // Best way to equip each resolved item, then best random-suffix roll per query.
     const bestByInfo = new Map();
     for (const { info, swaps, r } of results) {
       const prev = bestByInfo.get(info);
@@ -232,26 +341,38 @@ async function run() {
       const prev = byQuery.get(info.query);
       if (!prev || (prev.dps ?? -Infinity) < (cand.dps ?? -Infinity)) byQuery.set(info.query, cand);
     }
+    const items = [...byQuery.values()];
+
+    // Item sets: sim the best candidate pieces of each set together.
+    const setPlans = planSets(items, ch);
+    if (setPlans.length) {
+      total += setPlans.length;
+      const setResults = await Promise.all(setPlans.map((p) => engine.call("gearoptSim", simArgs(p.swaps)).then((r) => { tick("sets"); return { ...p, r }; })));
+      state.setSims = setResults;
+    } else {
+      state.setSims = [];
+    }
 
     // Prices
-    const items = [...byQuery.values()];
-    const ids = items.filter((c) => c.info.id).map((c) => c.info.id);
-    const rec = await recipes();
-    const reagentIds = ids.flatMap((id) => (rec[id]?.reagents || []).filter((g) => !g.vendor).map((g) => g.id));
+    const ids = [...items.filter((c) => c.info.id).map((c) => c.info.id), ...baseIds];
+    const reagentIds = ids.flatMap((id) => (data.recipes[id]?.reagents || []).filter((g) => !g.vendor).map((g) => g.id));
     const market = $("market").value;
     setProgress(1, "Fetching auction house prices…");
     const prices = await getPrices(market, $("house").value, [...ids, ...reagentIds], (s) => setProgress(1, s));
-    const vendorIds = items.filter((c) => c.info.sources?.some((s) => s.kind === "vendor") && !prices.get(c.info.id)?.buy).map((c) => c.info.id);
+    const vendorIds = items.filter((c) => c.info.sources?.some((s) => s.kind === "vendor") && !prices.get(c.info.id)?.buy
+      && !data.forever.reals?.items?.[String(c.info.id)] && !data.forever.tier05?.upgrades?.[String(c.info.id)]).map((c) => c.info.id);
     const vendor = vendorIds.length ? await vendorPrices(vendorIds) : new Map();
-    state.ctx = { prices, recipes: rec, vendor };
+    const professions = [ch.profession1, ch.profession2].filter((p) => p && p !== "None" && p !== "ProfessionUnknown");
+    state.ctx = { prices, recipes: data.recipes, vendor, drops: data.drops, forever: data.forever, baseInfos, professions };
     state.items = items;
     buildRows();
     const sources = new Set([...prices.values()].map((p) => p.source));
     const asOf = [...prices.values()].map((p) => p.asOf).filter(Boolean).sort().pop();
-    $("price-note").textContent = `${MARKETS[market].label}${$("house").value !== "all" ? ` #${$("house").selectedOptions[0].dataset.houseId}` : ""} · ${[...sources].join(" + ") || "no prices found"}${asOf ? ` · as of ${new Date(asOf).toLocaleString()}` : ""}`;
+    $("price-note").textContent = `Prices: ${MARKETS[market].label}${$("house").value !== "all" ? ` #${$("house").selectedOptions[0].dataset.houseId}` : ""} · ${[...sources].join(" + ") || "no prices found"}${asOf ? ` · as of ${new Date(asOf).toLocaleString()}` : ""}`;
     $("progress").hidden = true;
     $("results-card").hidden = false;
     $("llm-card").hidden = false;
+    setCollapsed($("results-card"), false);
     $("results-card").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) {
     console.error(e);
@@ -262,14 +383,45 @@ async function run() {
   }
 }
 
+/** For each item set with ≥2 pieces in play (candidates that are upgrades + pieces already worn), the cumulative
+ *  combinations to sim: best piece + 2nd best, + 3rd, … (each piece in its best slot). */
+function planSets(items, ch) {
+  const worn = new Map();
+  for (const e of ch.equipped || []) if (e.item.setName) worn.set(e.item.setName, (worn.get(e.item.setName) || 0) + 1);
+  const bySet = new Map();
+  for (const c of items) {
+    if (c.error || c.dps == null || !c.info.setName) continue;
+    if (!bySet.has(c.info.setName)) bySet.set(c.info.setName, []);
+    bySet.get(c.info.setName).push(c);
+  }
+  const plans = [];
+  for (const [set, cands] of bySet) {
+    // One piece per slot (e.g. Beaststalker vs Beastmaster are different sets, but guard anyway).
+    cands.sort((a, b) => b.dps - a.dps);
+    const used = new Set(), pieces = [];
+    for (const c of cands) {
+      const slots = c.swaps.map((s) => s.slot);
+      if (slots.some((s) => used.has(s))) continue;
+      slots.forEach((s) => used.add(s));
+      pieces.push(c);
+    }
+    const have = worn.get(set) || 0;
+    for (let k = 2; k <= pieces.length; k++) {
+      const chosen = pieces.slice(0, k);
+      plans.push({ set, k, have, pieces: chosen, swaps: chosen.flatMap((c) => c.swaps) });
+    }
+  }
+  return plans;
+}
+
 function buildRows() {
-  const A = assumptions();
+  const A = settings();
   const base = state.baseline.dps;
   const eq = new Map((state.character.equipped || []).map((e) => [e.slot, e.item]));
   state.rows = state.items.map((c, i) => {
     const info = c.info;
     const key = String(info.id ? `${info.id}${info.suffix ? `:${info.suffix}` : ""}` : `q${i}`);
-    const row = { key, info, name: info.name || info.query, slot: info.slotName || "", error: c.error };
+    const row = { key, info, name: info.name || info.query, slot: info.slotName || "", group: slotGroup(info), error: c.error };
     if (c.error || c.dps == null) return { ...row, delta: null, pct: null };
     row.delta = c.dps - base;
     row.pct = (row.delta / base) * 100;
@@ -278,6 +430,7 @@ function buildRows() {
     row.slot = c.swaps.map((s) => SLOT_NAMES[s.slot]).join(" + ");
     const acq = acquisition(info, state.ctx, A);
     row.acq = acq;
+    row.where = acq.best?.where || "";
     row.howToGet = acq.best?.text || "Unknown source";
     row.allSources = acq.opts.map((o) => o.text);
     row.gold = acq.best ? acq.best.gold : null;
@@ -285,12 +438,52 @@ function buildRows() {
     row.hours = acq.best?.hours ?? null;
     row.effGold = acq.effGold;
     row.value = row.delta > 0 && row.effGold != null ? (row.delta / Math.max(row.effGold, 1)) * 100 : null;
+    row.warnings = [...(info.warnings || []), ...acq.warnings];
     const r = state.ranking?.get(key);
     row.rank = r?.rank ?? null;
     row.reason = r?.reason ?? "";
     return row;
   });
+  buildSetRows(A);
   renderTable();
+}
+
+function buildSetRows(A) {
+  const byKey = new Map(state.rows.map((r) => [r.info?.id, r]));
+  const base = state.baseline.dps;
+  state.setRows = (state.setSims || []).filter((s) => !s.r.error).map((s) => {
+    const rows = s.pieces.map((c) => byKey.get(c.info.id)).filter(Boolean);
+    const together = s.r.dps - base;
+    const singles = rows.reduce((a, r) => a + (r.delta || 0), 0);
+    // Cost: each piece's cost, but shared Tier 0.5 chain parts and the Argent Dawn grind count once.
+    let gold = 0, hours = 0;
+    const partsSeen = new Set();
+    let adCounted = false;
+    for (const r of rows) {
+      const b = r.acq?.best;
+      if (!b) continue;
+      if (b.kind === "tier05") {
+        gold += b.base?.gold ?? 0;
+        hours += b.base?.hours ?? 0;
+        for (const p of b.todo) {
+          if (partsSeen.has(p)) continue;
+          partsSeen.add(p);
+          const part = state.ctx.forever.tier05.parts[p];
+          gold += part.gold * 1e4;
+          hours += part.hours;
+        }
+        if (b.needsAD && !A.argentDawnHonored && !adCounted) { hours += A.hoursToArgentDawnHonored; adCounted = true; }
+      } else {
+        gold += b.gold || 0;
+        hours += b.hours || 0;
+      }
+    }
+    const effGold = gold / 1e4 + hours * A.goldPerHour;
+    return {
+      key: `set:${s.set}:${s.k}`, set: s.set, k: s.k, have: s.have, names: rows.map((r) => r.name), together, singles,
+      bonus: together - singles, gold, hours, effGold, value: together > 0 ? (together / Math.max(effGold, 1)) * 100 : null,
+    };
+  });
 }
 
 // ----------------------------------------------------------------------------- render
@@ -303,10 +496,24 @@ function renderCharacter(ch) {
     <div class="gear">${gear}</div>${(ch.warnings || []).map((w) => `<p class="warn small">⚠ ${esc(w)}</p>`).join("")}`;
 }
 
+const METRICS = {
+  delta: { label: "DPS gain", fmt: (v) => `+${v.toFixed(1)}`, higher: true },
+  pct: { label: "DPS gain (%)", fmt: (v) => `+${v.toFixed(1)}%`, higher: true },
+  value: { label: "DPS per 100g of total cost", fmt: (v) => v.toFixed(v < 10 ? 2 : 1), higher: true },
+  effGold: { label: "Total cost (cheapest first)", fmt: (v) => `${Math.round(v).toLocaleString()}g`, higher: false },
+  gold: { label: "Gold cost (cheapest first)", fmt: (v) => fmtGold(v), higher: false },
+  hours: { label: "Time to get (fastest first)", fmt: (v) => fmtHours(v), higher: false },
+};
+
+function visibleRows() {
+  const showAll = $("show-all").checked;
+  const slot = $("slot-filter").value;
+  return state.rows.filter((r) => (showAll || (r.delta != null && r.delta > 0.05)) && (!slot || r.group === slot));
+}
+
 function renderTable() {
   const { key, dir } = state.sort;
-  const showAll = $("show-all").checked;
-  const rows = state.rows.filter((r) => showAll || (r.delta != null && r.delta > 0.05));
+  const rows = visibleRows();
   const val = (r) => r[key];
   rows.sort((a, b) => {
     const x = val(a), y = val(b);
@@ -324,35 +531,93 @@ function renderTable() {
   $("baseline").textContent = `Current DPS ${b.dps.toFixed(1)} (± ${(b.stdev / Math.sqrt(b.iterations)).toFixed(1)} at ${b.iterations.toLocaleString()} iterations) · ${state.rows.filter((r) => r.delta > 0.05).length} upgrades of ${state.rows.length} items`;
   const tbody = document.querySelector("#results tbody");
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="10" class="muted">None of these items is an upgrade. Tick "Show items that aren't upgrades" to see them all.</td></tr>`;
-    return;
+    tbody.innerHTML = `<tr><td colspan="10" class="muted wide">No upgrades${$("slot-filter").value ? " in this slot" : ""}. Tick "Show items that aren't upgrades" to see everything.</td></tr>`;
+  } else {
+    tbody.innerHTML = rows.map(rowHtml).join("");
   }
-  tbody.innerHTML = rows.map((r) => {
-    const i = r.info;
-    const itemCell = `<div class="item-cell">${i.icon ? `<img src="${iconUrl(i.icon)}" alt="" loading="lazy">` : ""}<div>
-      ${i.id ? `<a class="q-${esc(i.quality)}" href="${itemUrl(i)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : `<strong>${esc(r.name)}</strong>`}
-      ${i.ilvl ? `<span class="sub">ilvl ${i.ilvl}${i.reqLevel ? ` · req ${i.reqLevel}` : ""}${r.replaces ? ` · replaces ${esc(r.replaces)}` : ""}</span>` : ""}
-      ${(i.warnings || []).map((w) => `<span class="sub warn">⚠ ${esc(w)}</span>`).join("")}
-      ${r.reason ? `<span class="sub">💡 ${esc(r.reason)}</span>` : ""}</div></div>`;
-    if (r.error) {
-      return `<tr class="not-upgrade"><td class="rk"></td><td class="item">${itemCell}</td><td data-label="Slot">${esc(r.slot)}</td><td colspan="7" class="muted wide">${esc(r.error)}</td></tr>`;
-    }
-    const others = r.acq.opts.slice(1);
-    const detail = r.acq.best?.detail || [];
-    const src = `${esc(r.howToGet)}${detail.length || others.length ? `<details><summary>details</summary><ul>
-      ${detail.map((d) => `<li>${esc(d)}</li>`).join("")}${others.map((o) => `<li>Also: ${esc(o.text)}${o.gold != null ? ` (${fmtGold(o.gold)})` : ""}</li>`).join("")}</ul></details>` : ""}`;
-    return `<tr class="${r.delta > 0.05 ? "" : "not-upgrade"}">
-      <td class="rk">${r.rank ? `<span class="rank">${r.rank}</span>` : ""}</td>
-      <td class="item">${itemCell}</td>
-      <td data-label="Slot">${esc(r.slot)}</td>
-      <td data-label="+DPS" class="num ${r.delta > 0 ? "pos" : "neg"}">${r.delta > 0 ? "+" : ""}${r.delta.toFixed(1)}</td>
-      <td data-label="+%" class="num">${r.pct > 0 ? "+" : ""}${r.pct.toFixed(1)}%</td>
-      <td class="src" data-label="Where to get it">${src}</td>
-      <td data-label="Gold" class="num">${r.goldText}</td>
-      <td data-label="Time" class="num">${r.acq.best?.weeks ? `${r.acq.best.weeks} wk` : fmtHours(r.hours)}</td>
-      <td data-label="Total cost" class="num">${r.effGold == null ? "—" : `${Math.round(r.effGold).toLocaleString()}g`}</td>
-      <td data-label="DPS/100g" class="num">${r.value == null ? "—" : r.value.toFixed(r.value < 10 ? 2 : 1)}</td></tr>`;
+  renderChart(rows);
+  renderSets();
+}
+
+function rowHtml(r) {
+  const i = r.info;
+  const warns = (r.warnings || []).map((w) => `<span class="sub warn">⚠️ ${esc(w)}</span>`).join("");
+  const itemCell = `<div class="item-cell">${i.icon ? `<img src="${iconUrl(i.icon)}" alt="" loading="lazy">` : ""}<div>
+    ${r.warnings?.length ? `<span title="${esc(r.warnings.join("; "))}">⚠️ </span>` : ""}${i.id ? `<a class="q-${esc(i.quality)}" href="${itemUrl(i)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : `<strong>${esc(r.name)}</strong>`}
+    ${i.ilvl ? `<span class="sub">ilvl ${i.ilvl}${i.reqLevel ? ` · req ${i.reqLevel}` : ""}${i.setName ? ` · ${esc(i.setName)}` : ""}${r.replaces ? ` · replaces ${esc(r.replaces)}` : ""}</span>` : ""}
+    ${warns}${r.reason ? `<span class="sub">💡 ${esc(r.reason)}</span>` : ""}</div></div>`;
+  if (r.error) {
+    return `<tr class="not-upgrade"><td class="rk"></td><td class="item">${itemCell}</td><td data-label="Slot">${esc(r.slot)}</td><td colspan="7" class="muted wide">${esc(r.error)}</td></tr>`;
+  }
+  const best = r.acq.best;
+  const others = r.acq.opts.slice(1);
+  const detail = best?.detail || [];
+  const badge = best?.badge ? `<span class="badge ${best.badge === "assumed" ? "assumed" : ""}">${best.badge === "assumed" ? "assumed %" : "Wowhead %"}</span>` : "";
+  const src = `${esc(r.howToGet)}${badge}${detail.length || others.length ? `<details><summary>details</summary><ul>
+    ${detail.map((d) => `<li>${esc(d)}</li>`).join("")}${others.map((o) => `<li>Also: ${esc(o.text)}${o.gold != null ? ` (${o.gold === 0 ? "free" : fmtGold(o.gold)}, ${fmtHours(o.hours)})` : ""}</li>`).join("")}</ul></details>` : ""}`;
+  const time = best?.weeks ? `${best.weeks} wk` : best?.days > 1 ? `${fmtHours(r.hours)} · ${best.days} d` : fmtHours(r.hours);
+  return `<tr class="${r.delta > 0.05 ? "" : "not-upgrade"}">
+    <td class="rk">${r.rank ? `<span class="rank">${r.rank}</span>` : ""}</td>
+    <td class="item">${itemCell}</td>
+    <td data-label="Slot">${esc(r.slot)}</td>
+    <td data-label="+DPS" class="num ${r.delta > 0 ? "pos" : "neg"}">${r.delta > 0 ? "+" : ""}${r.delta.toFixed(1)}</td>
+    <td data-label="+%" class="num">${r.pct > 0 ? "+" : ""}${r.pct.toFixed(1)}%</td>
+    <td class="src" data-label="Where to get it">${src}</td>
+    <td data-label="Gold" class="num">${r.goldText}</td>
+    <td data-label="Time" class="num">${time}</td>
+    <td data-label="Total cost" class="num">${r.effGold == null ? "—" : `${Math.round(r.effGold).toLocaleString()}g`}</td>
+    <td data-label="DPS/100g" class="num">${r.value == null ? "—" : r.value.toFixed(r.value < 10 ? 2 : 1)}</td></tr>`;
+}
+
+function renderChart(rows) {
+  const key = METRICS[state.sort.key] ? state.sort.key : "delta";
+  const m = METRICS[key];
+  const data = rows.filter((r) => r[key] != null && Number.isFinite(r[key]) && (m.higher ? r[key] > 0 : r.delta > 0.05))
+    .sort((a, b) => (m.higher ? b[key] - a[key] : a[key] - b[key])).slice(0, 10);
+  const fig = $("chart");
+  fig.hidden = !data.length;
+  if (!data.length) return;
+  const slot = $("slot-filter").value;
+  $("chart-title").textContent = `Top ${data.length} ${slot ? `${slot.toLowerCase()} ` : ""}upgrades by ${m.label.toLowerCase()}`;
+  const max = Math.max(...data.map((r) => r[key]), 1e-9);
+  fig.querySelector(".bars").innerHTML = data.map((r, i) => {
+    const pctW = Math.max(1, (r[key] / max) * 100);
+    const tip = `${r.name}: +${r.delta.toFixed(1)} DPS (${r.pct.toFixed(1)}%) · ${r.goldText} · ${fmtHours(r.hours)} · ${r.howToGet}`;
+    return `<div class="bar-row" role="listitem" tabindex="0" data-i="${i}" aria-label="${esc(`${r.name}, ${m.fmt(r[key])}`)}" title="${esc(tip)}">
+      <span class="bar-label">${esc(r.name)}</span>
+      <span class="bar-track"><span class="bar-area"><span class="bar-fill" style="width:${pctW}%"></span><span class="bar-value" style="left:${pctW}%">${esc(m.fmt(r[key]))}</span></span></span>
+    </div>`;
   }).join("");
+  fig.querySelectorAll(".bar-row").forEach((el) => {
+    const show = () => {
+      fig.querySelectorAll(".bar-tip").forEach((t) => t.remove());
+      const wasActive = el.classList.contains("active");
+      fig.querySelectorAll(".bar-row.active").forEach((x) => x.classList.remove("active"));
+      if (wasActive) return;
+      el.classList.add("active");
+      const tip = document.createElement("div");
+      tip.className = "bar-tip";
+      tip.textContent = el.title;
+      el.after(tip);
+    };
+    el.addEventListener("click", show);
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); show(); } });
+  });
+}
+
+function renderSets() {
+  const box = $("sets");
+  const rows = state.setRows || [];
+  box.hidden = !rows.length;
+  if (!rows.length) return;
+  document.querySelector("#sets-table tbody").innerHTML = rows.map((s) => `<tr>
+    <td class="item"><strong>${esc(s.set)}</strong><span class="sub">${esc(s.names.join(" + "))}${s.have ? ` · plus ${s.have} already worn` : ""}</span></td>
+    <td data-label="Pieces" class="num">${s.k + s.have}</td>
+    <td data-label="+DPS together" class="num pos">+${s.together.toFixed(1)}</td>
+    <td data-label="Sum of singles" class="num">+${s.singles.toFixed(1)}</td>
+    <td data-label="Bonus" class="num ${s.bonus > 0.5 ? "pos" : ""}">${s.bonus >= 0 ? "+" : ""}${s.bonus.toFixed(1)}</td>
+    <td data-label="Total cost" class="num">${Math.round(s.effGold).toLocaleString()}g<span class="sub">${s.gold ? fmtGold(s.gold) + " + " : ""}${fmtHours(s.hours)}</span></td>
+    <td data-label="DPS/100g" class="num">${s.value == null ? "—" : s.value.toFixed(s.value < 10 ? 2 : 1)}</td></tr>`).join("");
 }
 
 // ----------------------------------------------------------------------------- Claude
@@ -361,28 +626,37 @@ async function ask() {
   const out = $("llm-out");
   if (!key) { out.innerHTML = `<p class="error">Enter your Anthropic API key.</p>`; return; }
   store.set("api-key", $("remember-key").checked ? key : null);
+  const mode = document.querySelector('input[name="llm-mode"]:checked').value;
   const rows = state.rows.filter((r) => r.delta > 0.05);
   if (!rows.length) { out.innerHTML = `<p class="muted">No upgrades to rank.</p>`; return; }
   $("ask").disabled = true;
-  out.innerHTML = `<p class="muted">Claude is thinking about ${rows.length} upgrades…</p>`;
+  out.innerHTML = `<p class="muted">Claude is ${mode === "plan" ? "planning a route through" : "ranking"} ${rows.length} upgrades…</p>`;
   try {
     const { recommend } = await import("./llm.js");
     const ch = state.character;
     const res = await recommend({
-      apiKey: key, rows, assumptions: assumptions(), market: $("price-note").textContent,
+      mode, apiKey: key, rows, sets: state.setRows, settings: settings(), market: $("price-note").textContent,
       character: {
-        race: ch.race, professions: [ch.profession1, ch.profession2].filter((p) => p && p !== "None"),
+        race: ch.race, professions: state.ctx.professions,
         currentDps: +state.baseline.dps.toFixed(1),
         equipped: (ch.equipped || []).map((e) => `${SLOT_NAMES[e.slot]}: ${e.item.name} (ilvl ${e.item.ilvl})`),
       },
     });
-    state.ranking = new Map(res.ranking.map((r) => [String(r.key), r]));
-    buildRows();
-    state.sort = { key: "rank", dir: 1 };
-    renderTable();
-    out.innerHTML = `<div class="summary">${esc(res.summary)}</div>
-      ${res.plan?.length ? `<h3>Plan</h3><ol>${res.plan.map((p) => `<li>${esc(p)}</li>`).join("")}</ol>` : ""}
-      <p class="muted small">Ranked in the table's "Pri." column · ${esc(res.model)} · ${res.usage?.input_tokens ?? "?"} in / ${res.usage?.output_tokens ?? "?"} out tokens</p>`;
+    if (mode === "rank") {
+      state.ranking = new Map(res.ranking.map((r) => [String(r.key), r]));
+      buildRows();
+      state.sort = { key: "rank", dir: 1 };
+      renderTable();
+      out.innerHTML = `<div class="summary">${esc(res.summary)}</div>
+        <p class="muted small">Ranked in the table's "Pri." column · ${esc(res.model)} · ${res.usage?.input_tokens ?? "?"} in / ${res.usage?.output_tokens ?? "?"} out tokens</p>`;
+    } else {
+      const names = new Map(state.rows.map((r) => [r.key, r.name]));
+      out.innerHTML = `<div class="summary">${esc(res.summary)}</div>
+        <ol class="plan">${res.steps.map((s) => `<li><strong>${esc(s.activity)}</strong> — ${esc(s.location)}${s.estHours ? ` <span class="muted">(~${esc(s.estHours)} h)</span>` : ""}
+          <br>${esc(s.why)}${s.items?.length ? `<br><span class="muted small">For: ${esc(s.items.map((k) => names.get(k) || k).join(", "))}</span>` : ""}</li>`).join("")}</ol>
+        ${res.notes?.length ? `<h3>Notes</h3><ul>${res.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+        <p class="muted small">${esc(res.model)} · ${res.usage?.input_tokens ?? "?"} in / ${res.usage?.output_tokens ?? "?"} out tokens</p>`;
+    }
   } catch (e) {
     console.error(e);
     out.innerHTML = `<p class="error">${esc(e.message || e)}</p>`;
@@ -392,6 +666,11 @@ async function ask() {
 }
 
 // ----------------------------------------------------------------------------- init
+function setCollapsed(card, collapsed) {
+  card.classList.toggle("collapsed", collapsed);
+  card.querySelector(".card-head button").setAttribute("aria-expanded", String(!collapsed));
+}
+
 async function refreshHouses() {
   const market = $("market").value;
   const sel = $("house");
@@ -423,6 +702,11 @@ async function init() {
     if (v != null && v !== "") $(id).value = v;
     $(id).addEventListener("change", () => store.set(id, $(id).value));
   }
+  for (const id of PERSIST_CHECKS) {
+    const v = store.get(id);
+    if (v != null) $(id).checked = v === "1";
+    $(id).addEventListener("change", () => store.set(id, $(id).checked ? "1" : "0"));
+  }
   if (!MARKETS[$("market").value]) $("market").value = DEFAULT_MARKET;
   const savedKey = store.get("api-key");
   if (savedKey) { $("api-key").value = savedKey; $("remember-key").checked = true; }
@@ -431,6 +715,7 @@ async function init() {
   $("house").addEventListener("change", () => store.set(`house:${$("market").value}`, $("house").value));
   $("example-items").addEventListener("click", () => { $("items").value = EXAMPLE_ITEMS; store.set("items", EXAMPLE_ITEMS); });
   $("show-all").addEventListener("change", renderTable);
+  $("slot-filter").addEventListener("change", renderTable);
   $("sort-mobile").addEventListener("change", () => {
     const [key, dir] = $("sort-mobile").value.split(":");
     state.sort = { key, dir: Number(dir) };
@@ -443,13 +728,16 @@ async function init() {
       renderTable();
     });
   }
-  for (const el of document.querySelectorAll(".assumptions input")) {
+  for (const card of document.querySelectorAll(".card")) {
+    card.querySelector(".card-head button").addEventListener("click", () => setCollapsed(card, !card.classList.contains("collapsed")));
+  }
+  for (const el of document.querySelectorAll(".assumptions input, .assumptions select, #gph")) {
     el.addEventListener("change", () => { if (state.rows.length) buildRows(); });
   }
-  $("gph").addEventListener("change", () => { if (state.rows.length) buildRows(); });
   $("run").addEventListener("click", run);
   $("ask").addEventListener("click", ask);
   refreshHouses();
+  staticData();
 
   fetch("sim/WOWSIMS_REF").then((r) => (r.ok ? r.text() : "")).then((ref) => {
     if (ref) $("build-info").textContent = ` · wowsims @ ${ref.trim().slice(0, 7)}`;

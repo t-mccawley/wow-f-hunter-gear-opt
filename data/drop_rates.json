@@ -1,0 +1,173 @@
+{
+ "_about": "Real drop chances from Wowhead (WoW: Forever), written by the wowhead-item-data skill (scripts/wowhead_items.py). chance = percent per kill. bop = Binds when picked up.",
+ "items": {
+  "11815": {
+   "source": "https://www.wowhead.com/forever/item=11815",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Hand of Justice",
+   "bop": true
+  },
+  "12651": {
+   "source": "https://www.wowhead.com/forever/item=12651",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Blackcrow",
+   "bop": true
+  },
+  "12927": {
+   "source": "https://www.wowhead.com/forever/item=12927",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Truestrike Shoulders",
+   "bop": true
+  },
+  "12939": {
+   "source": "https://www.wowhead.com/forever/item=12939",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Dal'Rend's Tribal Guardian",
+   "bop": true
+  },
+  "12940": {
+   "source": "https://www.wowhead.com/forever/item=12940",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Dal'Rend's Sacred Charge",
+   "bop": true
+  },
+  "13098": {
+   "source": "https://www.wowhead.com/forever/item=13098",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Painweaver Band",
+   "bop": true
+  },
+  "13965": {
+   "source": "https://www.wowhead.com/forever/item=13965",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Blackhand's Breadth",
+   "bop": true
+  },
+  "14637": {
+   "source": "https://www.wowhead.com/forever/item=14637",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Cadaverous Armor",
+   "bop": true
+  },
+  "14799": {
+   "source": "https://www.wowhead.com/forever/item=14799",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Bloodlust Boots",
+   "bop": false
+  },
+  "15062": {
+   "source": "https://www.wowhead.com/forever/item=15062",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Devilsaur Leggings",
+   "bop": false
+  },
+  "15063": {
+   "source": "https://www.wowhead.com/forever/item=15063",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Devilsaur Gauntlets",
+   "bop": false
+  },
+  "15411": {
+   "source": "https://www.wowhead.com/forever/item=15411",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Mark of Fordring",
+   "bop": true
+  },
+  "16674": {
+   "source": "https://www.wowhead.com/forever/item=16674",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Beaststalker's Tunic",
+   "bop": true
+  },
+  "16675": {
+   "source": "https://www.wowhead.com/forever/item=16675",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Beaststalker's Boots",
+   "bop": true
+  },
+  "16676": {
+   "source": "https://www.wowhead.com/forever/item=16676",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Beaststalker's Gloves",
+   "bop": false
+  },
+  "16677": {
+   "source": "https://www.wowhead.com/forever/item=16677",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Beaststalker's Cap",
+   "bop": true
+  },
+  "16678": {
+   "source": "https://www.wowhead.com/forever/item=16678",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Beaststalker's Pants",
+   "bop": true
+  },
+  "16679": {
+   "source": "https://www.wowhead.com/forever/item=16679",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Beaststalker's Mantle",
+   "bop": true
+  },
+  "16680": {
+   "source": "https://www.wowhead.com/forever/item=16680",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Beaststalker's Belt",
+   "bop": false
+  },
+  "16681": {
+   "source": "https://www.wowhead.com/forever/item=16681",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Beaststalker's Bindings",
+   "bop": false
+  },
+  "17713": {
+   "source": "https://www.wowhead.com/forever/item=17713",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Blackstone Ring",
+   "bop": true
+  },
+  "18323": {
+   "source": "https://www.wowhead.com/forever/item=18323",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Satyr's Bow",
+   "bop": true
+  },
+  "18520": {
+   "source": "https://www.wowhead.com/forever/item=18520",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Barbarous Blade",
+   "bop": true
+  },
+  "250619": {
+   "source": "https://www.wowhead.com/forever/item=250619",
+   "fetched": "2026-11-29",
+   "drops": [],
+   "name": "Legionite Glaive",
+   "bop": true
+  }
+ }
+}

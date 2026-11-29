@@ -6,9 +6,15 @@ Paste your [wowsims](https://www.wowsims.com/forever/hunter/dps/) link and a lis
 
 1. **Sims every item against your current gear** with the wowsims/forever engine, compiled to WebAssembly and run in your browser (one sim per way to equip it: both ring/trinket slots, either hand, every random "of the …" roll), using the same random seed for every sim.
 2. **Says where to get it** (drop / quest / vendor / crafted / reputation / PvP), from the wowsims item database.
-3. **Prices it** on the auction house you pick (default **US Normal (PvE) · Horde**). Crafted items cost materials plus a **crafter tip**, which is always added. Time to get each item is estimated from assumptions you can edit.
-4. Shows a **sortable table** of upgrades with DPS gain, gold, time, total cost, and DPS per 100g.
-5. Asks **Claude** (with your own Anthropic API key, sent only from your browser to the Anthropic API) which items to chase first.
+3. **Prices it** on the auction house you pick (default **US Normal (PvE) · Horde**). Crafted items cost materials plus a **crafter tip**, which is always added.
+4. **Estimates the time to get it.** Dungeon drops use real drop chances from Wowhead (where fetched) and a loot-competition
+   model: other players rolling, 10-player UBRS, and ranged weapons treated separately. Tier 0.5 pieces count the Tier 0 piece
+   plus the remaining quest-chain parts. Tarnished Undermine Real items count farming time from your current Reals.
+   Every assumption can be changed in **Advanced settings**.
+5. Shows a **sortable, slot-filterable table** of upgrades, a **bar chart** of the top 10, and an **item sets** table that
+   sims set pieces together so set bonuses (e.g. Devilsaur 2-piece) show up.
+6. Asks **Claude** (with your own Anthropic API key, sent only from your browser to the Anthropic API) to rank each
+   item, or for an overall plan grouped by dungeon, quest chain, Reals farming or battlegrounds.
 
 ## How it's built
 
@@ -17,6 +23,8 @@ Paste your [wowsims](https://www.wowsims.com/forever/hunter/dps/) link and a lis
 | Sim engine (Go → WASM): link decoding, item lookup, sim with item swaps | `sim/gearopt/` (built inside a checkout of [wowsims/forever](https://github.com/wowsims/forever) at the commit in `sim/WOWSIMS_REF`) |
 | Static site (no framework) | `web/` |
 | AH prices skill and script | `.claude/skills/wow-ah-prices/`, `scripts/ah_prices.py` |
+| Drop chances and binding skill and script (run on your own computer) | `.claude/skills/wowhead-item-data/`, `scripts/wowhead_items.py` → `data/drop_rates.json` |
+| Tier 0.5 chain, Undermine Reals, 10-player bosses (from method.gg guides) | `data/forever_sources.json` |
 | Build and deploy (on push, and hourly for prices) | `.github/workflows/deploy.yml` → GitHub Pages |
 
 Price sources:

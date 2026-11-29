@@ -1,0 +1,58 @@
+{
+  "_about": "Hand-maintained WoW Forever acquisition data the wowsims database doesn't have. Facts from method.gg guides (retrieved 2026-11-29): https://www.method.gg/wow-forever/tarnished-undermine-reals-in-wow-forever-how-to-farm-them-and-all-items and https://www.method.gg/wow-forever/dungeon-tier-sets-and-full-tier-dungeon-set-quest-chain-guide-in-wow-forever . Update when guides change.",
+  "reals": {
+    "name": "Tarnished Undermine Real",
+    "vendor": "Pix Xizzix — Booty Bay",
+    "cap": 165,
+    "rules": "Dropped by most level 55+ non-rare dungeon bosses (usually 1, final bosses up to 3), once per boss per day per character.",
+    "dungeons": {
+      "Scholomance": { "perClear": 13, "perHour": 11 },
+      "Stratholme (Undead)": { "perClear": 7, "perHour": 8 },
+      "Blackmaw Hold": { "perClear": 7, "perHour": 7 },
+      "Shaper's Terrace": { "perClear": 6, "perHour": 7 },
+      "Dire Maul (East)": { "perClear": 5, "perHour": 7 },
+      "Sunken Temple": { "perClear": 6, "perHour": 5 },
+      "Dire Maul (West)": { "perClear": 5, "perHour": 5 },
+      "Lower Blackrock Spire": { "perClear": 10, "perHour": null, "note": "Quartermaster Zigris unconfirmed" },
+      "Blackrock Depths": { "perClear": 11, "perHour": null, "note": "The Seven unconfirmed" },
+      "Stratholme (Living)": { "perClear": 7, "perHour": null, "note": "Balnazzar unconfirmed" },
+      "Upper Blackrock Spire": { "perClear": 6, "perHour": null, "note": "3 bosses unconfirmed" },
+      "Dire Maul (North)": { "perClear": 3, "perHour": null, "note": "only King Gordok confirmed" }
+    },
+    "items": {
+      "272397": 100,
+      "272411": 75, "272413": 75, "272414": 75, "272415": 75,
+      "272406": 75, "272407": 75, "272408": 75, "272409": 75,
+      "272437": 125, "272438": 125, "272439": 125, "272440": 125
+    }
+  },
+  "tier05": {
+    "name": "Tier 0.5 (Dungeon Set 2) quest chain — Mokvar (Orgrimmar) / Deliana (Ironforge)",
+    "parts": {
+      "1": { "name": "Part 1: Wrists", "gold": 20, "hours": 0.5, "needsArgentDawnHonored": false,
+             "note": "20g + 15 venom/blood samples (Silithus / Winterspring)" },
+      "2": { "name": "Part 2: Belt & Gloves", "gold": 150, "hours": 4, "needsArgentDawnHonored": false,
+             "note": "80g + Delicate Arcanite Converter, 4 Greater Eternal Essence, 10 Stonescale Oil, Fel Elemental Rod (40g); ectoplasm farming" },
+      "3": { "name": "Part 3: Boots, Legs & Shoulders", "gold": 350, "hours": 4, "needsArgentDawnHonored": true,
+             "note": "20 Enchanted Leather, 3 Mooncloth, 3 Dark Iron Bar, 4 Cured Rugged Hide, 4 Dark Rune, 8 Large Brilliant Shard; timed Baron run (45 min), Dire Maul + BRD steps" },
+      "4": { "name": "Part 4: Chest & Helmet", "gold": 150, "hours": 7, "needsArgentDawnHonored": true,
+             "note": "Hallowed Brazier 120g + Flask of Supreme Power; summon bosses in Strat/Scholo, 40 Blackrock Bracers, Lord Valthalak in UBRS (10-man)" }
+    },
+    "upgrades": {
+      "226885": { "part": 1, "from": 16681 },
+      "226888": { "part": 2, "from": 16680 },
+      "226883": { "part": 2, "from": 16676 },
+      "226881": { "part": 3, "from": 16675 },
+      "226882": { "part": 3, "from": 16678 },
+      "226884": { "part": 3, "from": 16679 },
+      "226887": { "part": 4, "from": 16677 },
+      "226886": { "part": 4, "from": 16674 }
+    },
+    "boeBasePieces": "Tier 0 wrists, belt and gloves are Bind on Equip (can be bought on the AH); the rest are Bind on Pickup."
+  },
+  "tenManBosses": {
+    "_about": "Bosses in 10-player dungeons (more people rolling on loot). Upper Blackrock Spire.",
+    "names": ["Pyroguard Emberseer", "Solakar Flamewreath", "Goraluk Anvilcrack", "Gyth", "Warchief Rend Blackhand",
+              "The Beast", "General Drakkisath", "Jed Runewatcher", "Lord Valthalak"]
+  }
+}
