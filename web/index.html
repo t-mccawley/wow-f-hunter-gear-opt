@@ -77,8 +77,10 @@
           </div>
 
           <h3>Loot competition</h3>
-          <p class="muted small">Other players rolling on the same item. Each extra roller adds a full drop's worth of runs on average: runs = (1 + others) ÷ drop chance.</p>
+          <p class="muted small">Your chance to win the item in one run is drop chance ÷ (1 + others rolling). The runs needed are the
+            smallest number that gives you at least the target chance of having the item: 1 − (1 − win chance)<sup>runs</sup> ≥ target.</p>
           <div class="grid">
+            <div><label for="confidence">Target chance of getting the item (%)</label><input id="confidence" type="number" min="1" max="99.9" step="1" value="90"></div>
             <div><label for="comp-5">Others rolling, 5-player dungeon</label><input id="comp-5" type="number" min="0" step="0.5" value="1.5"></div>
             <div><label for="comp-10">Others rolling, 10-player (UBRS)</label><input id="comp-10" type="number" min="0" step="0.5" value="3"></div>
             <div><label for="comp-5r">Ranged weapons: others, 5-player</label><input id="comp-5r" type="number" min="0" step="0.5" value="0"></div>

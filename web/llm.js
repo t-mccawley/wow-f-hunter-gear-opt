@@ -56,7 +56,8 @@ const PLAN_SCHEMA = {
 const SYSTEM = `You are an expert World of Warcraft Classic-era (WoW: Forever) Hunter gearing advisor.
 You receive a Hunter's current gear and a table of candidate upgrades. Each row has a simulated DPS gain from the
 wowsims simulator (relative to current gear) and the cheapest way to get it with an estimated gold cost and time:
-- dungeon drops: runs = (1 + other players rolling) / drop chance; drop chances are from Wowhead or "assumed"
+- dungeon drops: win chance per run = drop chance / (1 + other players rolling); runs = the number needed for the
+  target probability (settings.confidencePct, default 90%) of having the item; drop chances are from Wowhead or "assumed"
 - Tier 0.5 (Dungeon Set 2) pieces: the Tier 0 piece plus the remaining parts of the quest chain (parts are shared by
   the pieces they award, so chasing pieces from the same part together is cheaper than the per-row totals suggest)
 - Tarnished Undermine Reals items: Reals are a shared currency from dungeon bosses (once per boss per day)

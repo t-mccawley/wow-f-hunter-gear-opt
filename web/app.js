@@ -27,7 +27,7 @@ const store = {
   get(k) { try { return localStorage.getItem(`hgp:${k}`); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem(`hgp:${k}`) : localStorage.setItem(`hgp:${k}`, v); } catch { /* private mode */ } },
 };
-const PERSIST = ["link", "items", "market", "iters", "gph", "tip-pct", "tip-min", "tip-max", "dungeon-hours", "ten-hours",
+const PERSIST = ["link", "items", "market", "iters", "gph", "confidence", "tip-pct", "tip-min", "tip-max", "dungeon-hours", "ten-hours",
   "dungeon-drop", "trash-drop", "comp-5", "comp-10", "comp-5r", "comp-10r", "reals-have", "reals-rate", "reals-day",
   "t05-done", "ad-hours", "raid-hours", "raid-drop", "quest-hours", "rep-hours", "pvp-hours", "world-hours", "buy-hours"];
 const PERSIST_CHECKS = ["ad-honored", "keep-enchants"];
@@ -130,6 +130,7 @@ function settings() {
   return {
     goldPerHour: num("gph"), tipPct: num("tip-pct"), tipMinGold: num("tip-min"), tipMaxGold: num("tip-max"),
     dungeonRunHours: num("dungeon-hours"), tenManRunHours: num("ten-hours"),
+    confidencePct: Math.min(99.9, Math.max(1, num("confidence") || 90)),
     assumedBossDropPct: num("dungeon-drop") || 15, assumedTrashDropPctPerRun: num("trash-drop") || 2,
     othersRolling5: num("comp-5"), othersRolling10: num("comp-10"), othersRollingRanged5: num("comp-5r"), othersRollingRanged10: num("comp-10r"),
     realsHave: num("reals-have"), realsPerHour: num("reals-rate") || 11, realsPerDay: num("reals-day") || 60,
@@ -160,6 +161,13 @@ function dropChance(info, s, ctx, A) {
   const hit = rows.find((r) => (s.npcId && r.npcId === s.npcId) || (s.npc && r.npc === s.npc)) || (rows.length === 1 && !s.trash ? rows[0] : null);
   if (hit?.chance) return { pct: hit.chance, from: "Wowhead", outof: hit.outof };
   return { pct: s.trash ? A.assumedTrashDropPctPerRun : A.assumedBossDropPct, from: "assumed" };
+}
+
+/** Attempts needed so that P(at least one win) >= confidence, with win chance q per attempt (0..1). */
+function attemptsFor(q, confidencePct) {
+  if (q >= 1) return 1;
+  if (q <= 0) return Infinity;
+  return Math.max(1, Math.ceil(Math.log(1 - confidencePct / 100) / Math.log(1 - q)));
 }
 
 const effOf = (o, A) => (o.gold == null || o.blocked ? Infinity : o.gold / 1e4 + o.hours * A.goldPerHour);
@@ -204,21 +212,23 @@ function acquisition(info, ctx, A, depth = 0) {
         const world = !s.zone || /world drop/i.test(s.text);
         if (world) { opts.push({ kind: "drop", text: `${s.text} (world drop)`, gold: 0, hours: A.worldDropHours, where: "World" }); break; }
         if (s.raid) {
-          const kills = Math.ceil(100 / A.raidDropPct);
-          opts.push({ kind: "raid", text: `${s.text} · ~${kills} lockouts at ${A.raidDropPct}%`, gold: 0, hours: kills * A.raidLockoutHours, weeks: kills, where: s.zone });
+          const kills = attemptsFor(A.raidDropPct / 100, A.confidencePct);
+          opts.push({ kind: "raid", text: `${s.text} · ${kills} lockouts for ${A.confidencePct}% odds at ${A.raidDropPct}%`, gold: 0, hours: kills * A.raidLockoutHours, weeks: kills, where: s.zone });
           break;
         }
         const chance = dropChance(info, s, ctx, A);
         const tenMan = (ctx.forever.tenManBosses?.names || []).includes(s.npc);
         const others = info.ranged ? (tenMan ? A.othersRollingRanged10 : A.othersRollingRanged5) : (tenMan ? A.othersRolling10 : A.othersRolling5);
-        const runs = (1 + others) / (chance.pct / 100);
+        const winPerRun = chance.pct / 100 / (1 + others); // drops, then you win the roll
+        const runs = attemptsFor(winPerRun, A.confidencePct);
         const where = tenMan ? "Upper Blackrock Spire" : s.zone;
         opts.push({
           kind: "dungeon", where, dropFrom: chance.from, runs,
-          text: `${s.text}${tenMan ? " (10-player)" : ""} · ${chance.pct}% ${s.trash ? "per run" : "drop"}`,
+          text: `${s.text}${tenMan ? " (10-player)" : ""} · ${chance.pct}% ${s.trash ? "per run" : "drop"} · ${runs} runs`,
           badge: chance.from,
           detail: [`${chance.pct}% drop chance (${chance.from === "Wowhead" ? `Wowhead${chance.outof ? `, ${chance.outof.toLocaleString()} kills` : ""}` : "assumed — no Wowhead data yet"})`,
-            `${others} other${others === 1 ? "" : "s"} rolling → ~${Math.ceil(runs)} runs × ${tenMan ? A.tenManRunHours : A.dungeonRunHours} h`],
+            `${others} other${others === 1 ? "" : "s"} rolling → ${(winPerRun * 100).toFixed(1)}% chance to win it per run`,
+            `${runs} runs for a ${A.confidencePct}% chance to have it (1 − (1 − ${(winPerRun * 100).toFixed(1)}%)^${runs} = ${((1 - (1 - winPerRun) ** runs) * 100).toFixed(1)}%) × ${tenMan ? A.tenManRunHours : A.dungeonRunHours} h`],
           gold: 0, hours: runs * (tenMan ? A.tenManRunHours : A.dungeonRunHours),
         });
         break;

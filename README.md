@@ -8,7 +8,8 @@ Paste your [wowsims](https://www.wowsims.com/forever/hunter/dps/) link and a lis
 2. **Says where to get it** (drop / quest / vendor / crafted / reputation / PvP), from the wowsims item database.
 3. **Prices it** on the auction house you pick (default **US Normal (PvE) · Horde**). Crafted items cost materials plus a **crafter tip**, which is always added.
 4. **Estimates the time to get it.** Dungeon drops use real drop chances from Wowhead (where fetched) and a loot-competition
-   model: other players rolling, 10-player UBRS, and ranged weapons treated separately. Tier 0.5 pieces count the Tier 0 piece
+   model (other players rolling, 10-player UBRS, ranged weapons treated separately). Runs needed are the number that
+   gives a 90% chance (adjustable) of having the item: 1 − (1 − win chance per run)^runs ≥ 90%. Tier 0.5 pieces count the Tier 0 piece
    plus the remaining quest-chain parts. Tarnished Undermine Real items count farming time from your current Reals.
    Every assumption can be changed in **Advanced settings**.
 5. Shows a **sortable, slot-filterable table** of upgrades, a **bar chart** of the top 10, and an **item sets** table that
