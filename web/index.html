@@ -143,6 +143,16 @@
       <h2 class="card-head"><button type="button" aria-expanded="true"><span class="step">4</span> Results<span class="chev" aria-hidden="true"></span></button></h2>
       <div class="card-body">
         <p id="baseline" class="muted"></p>
+        <div id="weights" hidden>
+          <h3>Stat weights</h3>
+          <div class="table-scroll weights-scroll">
+            <table id="weights-table">
+              <thead><tr><th>Stat</th><th class="num" title="DPS from one point of the stat ÷ DPS from one point of Ranged Attack Power">EP (RAP = 1)</th><th class="num">DPS per 10</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="muted small" id="weights-note"></p>
+        </div>
         <div class="toolbar">
           <label class="inline">Slot
             <select id="slot-filter">

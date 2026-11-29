@@ -190,3 +190,13 @@ h3 { font-size: 1rem; margin: 16px 0 6px; }
 .wh-tip .q3 { color: #0070dd; } .wh-tip .q4 { color: #a335ee; } .wh-tip .q5 { color: #ff8000; } .wh-tip .indent { padding-left: 10px; }
 .wh-tip .loading, .wh-tip .err { color: #b9bfd4; }
 @media (max-width: 760px) { .wh-tip { max-width: none; } }
+
+/* stat weights */
+#weights { margin: 4px 0 12px; }
+#weights h3 { margin: 4px 0 6px; }
+.weights-scroll { max-width: 420px; }
+#weights-table { font-size: .85rem; }
+#weights-table th, #weights-table td { padding: 4px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+#weights-table th { font-size: .78rem; color: var(--muted); font-weight: 600; }
+#weights-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+#weights-table tr.ref td { font-weight: 600; }

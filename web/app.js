@@ -330,6 +330,25 @@ function tier05Option(info, t05, ctx, A) {
   };
 }
 
+// Stats for the stat-weight table (wowsims' Hunter EP stats, plus Stamina and Spirit), with the amount added per sim.
+const WEIGHT_STATS = [
+  { name: "Ranged Attack Power", idx: 15, add: 40 },
+  { name: "Attack Power (melee)", idx: 14, add: 40 },
+  { name: "Agility", idx: 1, add: 20 },
+  { name: "Strength", idx: 0, add: 20 },
+  { name: "Intellect", idx: 3, add: 20 },
+  { name: "Spirit", idx: 13, add: 20 },
+  { name: "Stamina", idx: 2, add: 20 },
+  { name: "MP5", idx: 31, add: 10 },
+  { name: "Hit rating", idx: 17, add: 10 },
+  { name: "Crit rating", idx: 18, add: 10 },
+  { name: "Haste rating", idx: 19, add: 10 },
+  { name: "Armor penetration", idx: 20, add: 40 },
+  { name: "Expertise rating", idx: 21, add: 10 },
+];
+// Hunters shoot: the simulator's plain Attack Power only feeds melee, so EP is normalized to Ranged Attack Power.
+const AP_IDX = 15;
+
 // ----------------------------------------------------------------------------- state
 const state = { character: null, baseline: null, rows: [], setRows: [], sort: { key: "delta", dir: -1 }, ranking: null, plan: null };
 
@@ -371,11 +390,21 @@ async function run() {
     const tick = (what) => setProgress(++done / total, `Simulating ${what} ${done}/${total} on ${engine.threads} thread${engine.threads > 1 ? "s" : ""}…`);
     setProgress(0, `Simulating 0/${total}…`);
     const simArgs = (swaps) => ({ settings: ch.settings, swaps, iterations, seed, keepEnchants });
+    // Stat weights: one sim per stat with extra points, same seed, at least 2,000 iterations to keep noise down.
+    const weightIters = Math.max(iterations, 2000);
+    total += WEIGHT_STATS.length + 1;
+    const weightArgs = (bonus) => ({ settings: ch.settings, swaps: [], iterations: weightIters, seed, bonusStats: bonus });
+    const weightPromise = Promise.all([
+      engine.call("gearoptSim", weightArgs({})).then((r) => { tick("stat weights"); return r; }),
+      ...WEIGHT_STATS.map((st) => engine.call("gearoptSim", weightArgs({ [st.idx]: st.add })).then((r) => { tick("stat weights"); return { ...st, r }; })),
+    ]);
     const basePromise = engine.call("gearoptSim", simArgs([])).then((r) => { tick("items"); return r; });
     const results = await Promise.all(tasks.map((t) => engine.call("gearoptSim", simArgs(t.swaps)).then((r) => { tick("items"); return { ...t, r }; })));
     const base = await basePromise;
     if (base.error) throw new Error(`Baseline sim failed: ${base.error}`);
     state.baseline = { ...base, iterations };
+    const [wBase, ...wRuns] = await weightPromise;
+    state.weights = { base: wBase, iterations: weightIters, runs: wRuns };
 
     const bestByInfo = new Map();
     for (const { info, swaps, r } of results) {
@@ -578,6 +607,7 @@ function renderTable() {
   }
   const b = state.baseline;
   $("baseline").textContent = `Current DPS ${b.dps.toFixed(1)} (± ${(b.stdev / Math.sqrt(b.iterations)).toFixed(1)} at ${b.iterations.toLocaleString()} iterations) · ${state.rows.filter((r) => r.delta > 0.05).length} upgrades of ${state.rows.length} items`;
+  renderWeights();
   const tbody = document.querySelector("#results tbody");
   if (!rows.length) {
     tbody.innerHTML = `<tr><td colspan="10" class="muted wide">No upgrades${$("slot-filter").value ? " in this slot" : ""}. Tick "Show items that aren't upgrades" to see everything.</td></tr>`;
@@ -652,6 +682,26 @@ function renderChart(rows) {
     el.addEventListener("click", show);
     el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); show(); } });
   });
+}
+
+function renderWeights() {
+  const w = state.weights;
+  const box = $("weights");
+  if (!w || w.base?.error) { box.hidden = true; return; }
+  const perPoint = (x) => (x.r.error ? null : (x.r.dps - w.base.dps) / x.add);
+  const ap = w.runs.find((x) => x.idx === AP_IDX);
+  const apPer = ap ? perPoint(ap) : null;
+  const rows = w.runs.map((x) => ({ ...x, per: perPoint(x) })).filter((x) => x.per != null)
+    .map((x) => ({ ...x, ep: apPer && Math.abs(apPer) > 1e-6 ? x.per / apPer : null }))
+    .sort((a, b) => (b.ep ?? b.per) - (a.ep ?? a.per));
+  box.hidden = false;
+  $("weights-table").querySelector("tbody").innerHTML = rows.map((x) => `<tr class="${x.idx === AP_IDX ? "ref" : ""}">
+    <td>${esc(x.name)}</td>
+    <td class="num">${x.ep == null ? "—" : x.ep.toFixed(2)}</td>
+    <td class="num">${x.per * 10 >= 0 ? "+" : ""}${(x.per * 10).toFixed(2)}</td></tr>`).join("");
+  const oom = w.base.oomSeconds || 0;
+  $("weights-note").innerHTML = `Each stat simmed with extra points at ${w.iterations.toLocaleString()} iterations, same random seed; values near 0 are within noise. `
+    + (oom > 5 ? `<span class="warn">⚠️ You're out of mana about ${Math.round(oom)} s per fight, which is why Intellect, Spirit and MP5 weigh so much. A mana potion or buffs in your wowsims link change this.</span>` : "");
 }
 
 function renderSets() {
