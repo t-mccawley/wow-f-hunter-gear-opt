@@ -103,6 +103,18 @@
             <div class="end"><label class="check"><input id="ad-honored" type="checkbox"> Already Honored with Argent Dawn</label></div>
           </div>
 
+          <h3>Alterac Valley reputation</h3>
+          <div class="grid">
+            <div><label for="av-standing">Current Frostwolf / Stormpike standing</label>
+              <select id="av-standing"><option>Neutral</option><option>Friendly</option><option>Honored</option><option>Revered</option><option>Exalted</option></select></div>
+            <div><label for="av-progress">Reputation into that level</label><input id="av-progress" type="number" min="0" step="100" value="0"></div>
+            <div><label for="av-rep">Reputation per game</label><input id="av-rep" type="number" min="50" step="50" value="900"></div>
+            <div><label for="av-minutes">Minutes per game</label><input id="av-minutes" type="number" min="5" step="5" value="30"></div>
+            <div><label for="bg-hours">Hours of battlegrounds per day</label><input id="bg-hours" type="number" min="0.5" step="0.5" value="3"></div>
+            <div class="end"><label class="check"><input id="av-quests" type="checkbox"> One-time AV quests done</label></div>
+          </div>
+          <p class="muted small">Neutral → Exalted is 42,000 reputation; one-time quests give about 2,000 (<a href="https://polestar.guide/guides/reputation/alterac-valley" target="_blank" rel="noopener">Polestar</a>). Players report 35–50 games from Neutral, about 900 per game including Marks of Honor turn-ins.</p>
+
           <h3>Other sources</h3>
           <div class="grid">
             <div><label for="raid-hours">Hours per raid lockout</label><input id="raid-hours" type="number" min="0" step="0.5" value="3"></div>

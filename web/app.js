@@ -29,8 +29,8 @@ const store = {
 };
 const PERSIST = ["link", "items", "market", "iters", "gph", "confidence", "tip-pct", "tip-min", "tip-max", "dungeon-hours", "ten-hours",
   "dungeon-drop", "trash-drop", "comp-5", "comp-10", "comp-5r", "comp-10r", "reals-have", "reals-rate", "reals-day",
-  "t05-done", "ad-hours", "raid-hours", "raid-drop", "quest-hours", "rep-hours", "pvp-hours", "world-hours", "buy-hours"];
-const PERSIST_CHECKS = ["ad-honored", "keep-enchants"];
+  "t05-done", "ad-hours", "av-standing", "av-progress", "av-rep", "av-minutes", "bg-hours", "raid-hours", "raid-drop", "quest-hours", "rep-hours", "pvp-hours", "world-hours", "buy-hours"];
+const PERSIST_CHECKS = ["ad-honored", "keep-enchants", "av-quests"];
 
 // ----------------------------------------------------------------------------- simulator (WebAssembly in workers)
 class Engine {
@@ -135,6 +135,8 @@ function settings() {
     othersRolling5: num("comp-5"), othersRolling10: num("comp-10"), othersRollingRanged5: num("comp-5r"), othersRollingRanged10: num("comp-10r"),
     realsHave: num("reals-have"), realsPerHour: num("reals-rate") || 11, realsPerDay: num("reals-day") || 60,
     tier05PartsDone: num("t05-done"), argentDawnHonored: $("ad-honored").checked, hoursToArgentDawnHonored: num("ad-hours"),
+    avStanding: $("av-standing").value, avProgress: num("av-progress"), avQuestsDone: $("av-quests").checked,
+    avRepPerGame: num("av-rep") || 900, avMinutesPerGame: num("av-minutes") || 30, bgHoursPerDay: num("bg-hours") || 3,
     raidLockoutHours: num("raid-hours"), raidDropPct: num("raid-drop") || 12, questHours: num("quest-hours"),
     repHours: num("rep-hours"), pvpHours: num("pvp-hours"), worldDropHours: num("world-hours"), buyHours: num("buy-hours"),
   };
@@ -168,6 +170,30 @@ function attemptsFor(q, confidencePct) {
   if (q >= 1) return 1;
   if (q <= 0) return Infinity;
   return Math.max(1, Math.ceil(Math.log(1 - confidencePct / 100) / Math.log(1 - q)));
+}
+
+/** Time to reach a reputation level by playing the battleground (Alterac Valley). */
+function repOption(repName, level, A, ctx, gold, label) {
+  const rep = ctx.forever.reputations?.[repName];
+  if (!rep) return null;
+  const target = rep.levels[level] ?? rep.levels.Exalted;
+  const current = (rep.levels[A.avStanding] ?? 0) + A.avProgress;
+  const quests = A.avQuestsDone ? 0 : rep.oneTimeQuestRep;
+  const remaining = Math.max(0, target - current - quests);
+  const games = Math.ceil(remaining / A.avRepPerGame);
+  const hours = games * A.avMinutesPerGame / 60 + (A.avQuestsDone || current >= target ? 0 : 1);
+  const days = Math.ceil(hours / A.bgHoursPerDay);
+  return {
+    kind: "rep", where: repName, gold, hours, days,
+    text: `${label} · needs ${level} ${rep.factions[0]} / ${rep.factions[1]} reputation (${repName}) · ~${games} games`,
+    detail: [
+      `Now: ${A.avStanding}${A.avProgress ? ` + ${A.avProgress.toLocaleString()}` : ""} (${current.toLocaleString()} of ${target.toLocaleString()} to ${level})`,
+      A.avQuestsDone ? "One-time quests already done" : `One-time quests: ~${rep.oneTimeQuestRep.toLocaleString()} rep (about 1 h, done during the first games)`,
+      `${remaining.toLocaleString()} rep left ÷ ${A.avRepPerGame} per game = ${games} games × ${A.avMinutesPerGame} min = ${fmtHours(hours)}`,
+      `At ${A.bgHoursPerDay} h of battlegrounds a day: ~${days} day${days === 1 ? "" : "s"}`,
+      rep.notes,
+    ],
+  };
 }
 
 const effOf = (o, A) => (o.gold == null || o.blocked ? Infinity : o.gold / 1e4 + o.hours * A.goldPerHour);
@@ -235,6 +261,13 @@ function acquisition(info, ctx, A, depth = 0) {
       }
       case "quest": opts.push({ kind: "quest", text: s.text, gold: 0, hours: A.questHours, where: s.zone || "Quest" }); break;
       case "vendor": {
+        const repItem = ctx.forever.repItems?.[String(info.id)];
+        if (repItem) {
+          if (opts.some((o) => o.kind === "rep")) break;
+          const gold = ctx.vendor.get(info.id) ?? Math.round((repItem.gold || 0) * 1e4);
+          const o = repOption(repItem.rep, repItem.level, A, ctx, gold, `${repItem.rep} quartermaster`);
+          if (o) { opts.push(o); break; }
+        }
         if (realsCost && /Pix Xizzix/.test(s.text)) {
           const need = Math.max(0, realsCost - A.realsHave);
           const hours = need / A.realsPerHour;
@@ -255,7 +288,13 @@ function acquisition(info, ctx, A, depth = 0) {
         opts.push({ kind: "vendor", text: s.text, gold: ctx.vendor.get(info.id) ?? null, hours: A.buyHours + 0.3, where: s.zone || "Vendor" });
         break;
       }
-      case "rep": opts.push({ kind: "rep", text: s.text, gold: 0, hours: A.repHours, where: "Reputation" }); break;
+      case "rep": {
+        const m = /^Reputation: (.+) — (\w+)$/.exec(s.text);
+        const repName = m && Object.entries(ctx.forever.reputations || {}).find(([, r]) => r.factions?.includes(m[1]))?.[0];
+        const o = repName ? repOption(repName, m[2], A, ctx, ctx.vendor.get(info.id) ?? 0, s.text) : null;
+        opts.push(o || { kind: "rep", text: s.text, gold: 0, hours: A.repHours, where: "Reputation" });
+        break;
+      }
       case "pvp": opts.push({ kind: "pvp", text: s.text, gold: 0, hours: A.pvpHours, where: "Battlegrounds" }); break;
     }
   }
