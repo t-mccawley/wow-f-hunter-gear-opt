@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -20,6 +21,10 @@ func main() {
 	items := flag.String("items", "", "comma-separated item ids/names, or @file with one per line")
 	iters := flag.Int("iters", defaultIterations, "iterations per sim")
 	asJSON := flag.Bool("json", false, "print JSON")
+	diag := flag.Bool("diag", false, "diagnose: out-of-mana time and the DPS value of each stat (+10)")
+	potions := flag.String("potions", "", "comma-separated potion item ids to sim with")
+	conjured := flag.String("conjured", "", "comma-separated conjured item ids to sim with")
+	resPot := flag.Int("resource-pot", 0, "resource potion id for the APL potion slot")
 	flag.Parse()
 
 	link, err := os.ReadFile(*linkFile)
@@ -43,9 +48,23 @@ func main() {
 	} else if *items != "" {
 		queries = strings.Split(*items, ",")
 	}
-	base := APISim(SimInput{Settings: dec.Settings, Iterations: int32(*iters)})
+	extra := func(in SimInput) SimInput {
+		in.Potions, in.ConjuredItems, in.ResourcePot = ids(*potions), ids(*conjured), int32(*resPot)
+		return in
+	}
+	base := APISim(extra(SimInput{Settings: dec.Settings, Iterations: int32(*iters)}))
 	if base.Error != "" {
 		must(fmt.Errorf("baseline sim: %s", base.Error))
+	}
+	if *diag {
+		fmt.Printf("\nBaseline %.1f DPS, out of mana %.1f s per fight\n", base.DPS, base.OomSeconds)
+		for _, st := range []struct {
+			name string
+			idx  int
+		}{{"Agility", 1}, {"Intellect", 3}, {"Spirit", 13}, {"Hit rating", 17}, {"Crit rating", 18}, {"Ranged AP", 15}, {"Stamina", 2}} {
+			o := APISim(extra(SimInput{Settings: dec.Settings, Iterations: int32(*iters), BonusStats: map[int]float64{st.idx: 10}}))
+			fmt.Printf("  +10 %-11s %+6.2f DPS   out of mana %.1f s\n", st.name, o.DPS-base.DPS, o.OomSeconds)
+		}
 	}
 	infos, err := APIResolve(dec.Settings, queries)
 	must(err)
@@ -60,7 +79,7 @@ func main() {
 	for _, in := range infos {
 		r := row{Info: in, Err: in.Error, Delta: -1e9}
 		for _, opt := range in.SwapOptions {
-			o := APISim(SimInput{Settings: dec.Settings, Swaps: opt, Iterations: int32(*iters), KeepEnchants: true})
+			o := APISim(extra(SimInput{Settings: dec.Settings, Swaps: opt, Iterations: int32(*iters), KeepEnchants: true}))
 			if o.Error != "" {
 				r.Err = o.Error
 				continue
@@ -85,6 +104,16 @@ func main() {
 		}
 		fmt.Printf("  %-45s %-9s %+7.1f dps  %s\n", r.Info.Name, r.Info.SlotName, r.Delta, srcText(r.Info))
 	}
+}
+
+func ids(csv string) []int32 {
+	var out []int32
+	for _, f := range strings.Split(csv, ",") {
+		if n, err := strconv.Atoi(strings.TrimSpace(f)); err == nil {
+			out = append(out, int32(n))
+		}
+	}
+	return out
 }
 
 func nameOr(i ItemInfo) string {

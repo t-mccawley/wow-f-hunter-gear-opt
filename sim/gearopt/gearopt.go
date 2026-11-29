@@ -579,12 +579,20 @@ type SimInput struct {
 	Seed       int64           `json:"seed"`
 	// KeepEnchants carries over the enchant of the slot's current item (you'd re-enchant an upgrade).
 	KeepEnchants bool `json:"keepEnchants"`
+	// BonusStats adds raw stats (indexed by proto.Stat) on top of gear, for diagnosing stat values.
+	BonusStats map[int]float64 `json:"bonusStats,omitempty"`
+	// Potions and ConjuredItems replace the link's lists (the wowsims site fills them in when it sims).
+	Potions       []int32 `json:"potions,omitempty"`
+	ConjuredItems []int32 `json:"conjuredItems,omitempty"`
+	ResourcePot   int32   `json:"resourcePot,omitempty"`
 }
 
 type SimOutput struct {
 	DPS   float64 `json:"dps"`
 	Stdev float64 `json:"stdev"`
-	Error string  `json:"error,omitempty"`
+	// OomSeconds is the average time per fight the Hunter spends out of mana.
+	OomSeconds float64 `json:"oomSeconds"`
+	Error      string  `json:"error,omitempty"`
 }
 
 // APISim runs one sim of the settings with the swaps applied.
@@ -617,11 +625,38 @@ func APISim(in SimInput) SimOutput {
 			return SimOutput{Error: "needs the main hand two-hander removed first"}
 		}
 	}
+	if len(in.BonusStats) > 0 {
+		if player.BonusStats == nil {
+			player.BonusStats = &proto.UnitStats{}
+		}
+		for len(player.BonusStats.Stats) < int(stats.SimStatsLen) {
+			player.BonusStats.Stats = append(player.BonusStats.Stats, 0)
+		}
+		for k, v := range in.BonusStats {
+			if k >= 0 && k < len(player.BonusStats.Stats) {
+				player.BonusStats.Stats[k] += v
+			}
+		}
+	}
+	if len(in.Potions) > 0 || len(in.ConjuredItems) > 0 || in.ResourcePot != 0 {
+		if player.Consumables == nil {
+			player.Consumables = &proto.ConsumesSpec{}
+		}
+		player.Consumables.Potions = in.Potions
+		player.Consumables.ConjuredItems = in.ConjuredItems
+		if in.ResourcePot != 0 {
+			player.Consumables.ResourcePotId = in.ResourcePot
+		}
+	}
 	req := buildRequest(s, player, in.Iterations, in.Seed)
 	res := core.RunRaidSim(req)
 	if res.Error != nil && res.Error.Message != "" {
 		return SimOutput{Error: res.Error.Message}
 	}
 	dps := res.GetRaidMetrics().GetDps()
-	return SimOutput{DPS: dps.GetAvg(), Stdev: dps.GetStdev()}
+	out := SimOutput{DPS: dps.GetAvg(), Stdev: dps.GetStdev()}
+	if parties := res.GetRaidMetrics().GetParties(); len(parties) > 0 && len(parties[0].GetPlayers()) > 0 {
+		out.OomSeconds = parties[0].GetPlayers()[0].GetSecondsOomAvg()
+	}
+	return out
 }
