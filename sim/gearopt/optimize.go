@@ -26,14 +26,11 @@ type MergeResult struct {
 	Talents  string          `json:"talents"`
 	Duration float64         `json:"duration"`
 	Targets  []string        `json:"targets"`
-	// RotationFrom is "encounter", or "build" when the encounter link holds no rotation.
-	RotationFrom string   `json:"rotationFrom"`
-	Warnings     []string `json:"warnings,omitempty"`
+	Warnings []string        `json:"warnings,omitempty"`
 }
 
-// APIMerge combines a build link (talents, consumables, buffs/debuffs, misc) with an encounter link (the fight and
-// the rotation for it). Gear from either link is dropped: the optimizer supplies it. When the encounter link holds no
-// rotation, the build link's is used and a warning says so.
+// APIMerge combines a build link (talents, rotation, consumables, buffs, misc) with an encounter link (the fight).
+// Gear from either link is dropped: the optimizer supplies it.
 func APIMerge(buildLink, encounterLink string) (*MergeResult, error) {
 	b, err := decodeLink(buildLink)
 	if err != nil {
@@ -56,20 +53,8 @@ func APIMerge(buildLink, encounterLink string) (*MergeResult, error) {
 		s.Tanks = e.Tanks
 	}
 	s.Player.Equipment = &proto.EquipmentSpec{}
-	rotationFrom := "encounter"
-	if hasRotation(e.Player.GetRotation()) {
-		s.Player.Rotation = e.Player.Rotation
-		if hasRotation(b.Player.GetRotation()) {
-			warnings = append(warnings, "the build link also holds a rotation; the encounter link's is used")
-		}
-	} else if hasRotation(b.Player.GetRotation()) {
-		rotationFrom = "build"
-		warnings = append(warnings, "the encounter link holds no rotation, so the build link's is used; export the encounter with the Rotation category ticked (?i=er)")
-	} else {
-		return nil, errors.New("encounter link: it holds no rotation (export it with the Encounter and Rotation categories ticked)")
-	}
-	if rot := s.Player.Rotation; rot.Type != proto.APLRotation_TypeAPL && len(rot.PriorityList) == 0 {
-		warnings = append(warnings, "the rotation is not an APL; switch it to APL in wowsims and re-export for accurate results")
+	if rot := s.Player.Rotation; rot == nil || (rot.Type != proto.APLRotation_TypeAPL && len(rot.PriorityList) == 0) {
+		warnings = append(warnings, "the build's rotation is not an APL; switch it to APL in wowsims and re-export for accurate results")
 	}
 	if b.Encounter != nil && len(b.Encounter.Targets) > 0 {
 		warnings = append(warnings, "the build link also holds an encounter; the encounter link's is used")
@@ -81,7 +66,7 @@ func APIMerge(buildLink, encounterLink string) (*MergeResult, error) {
 	res := &MergeResult{
 		Settings: raw, Race: trimEnum(s.Player.Race.String(), "Race"), Talents: s.Player.TalentsString,
 		Prof1: trimEnum(s.Player.Profession1.String(), "Profession"), Prof2: trimEnum(s.Player.Profession2.String(), "Profession"),
-		Duration: s.Encounter.Duration, Warnings: warnings, RotationFrom: rotationFrom,
+		Duration: s.Encounter.Duration, Warnings: warnings,
 	}
 	for _, t := range s.Encounter.Targets {
 		res.Targets = append(res.Targets, fmt.Sprintf("%s (level %d)", t.Name, t.Level))
@@ -147,9 +132,4 @@ func gearSpec(base *proto.EquipmentSpec, swaps []Swap, keepEnchants bool) *proto
 		eq.Items[sw.Slot] = spec
 	}
 	return eq
-}
-
-// hasRotation reports whether a link carried a rotation (an APL list or a non-default rotation type).
-func hasRotation(r *proto.APLRotation) bool {
-	return r != nil && (len(r.PriorityList) > 0 || len(r.PrepullActions) > 0 || r.Type != proto.APLRotation_TypeUnknown || r.Simple != nil)
 }

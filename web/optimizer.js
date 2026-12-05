@@ -31,7 +31,7 @@ function rowEditor(containerId, kind, rows) {
     row.className = "row";
     row.innerHTML = `<div class="row-fields">
         <label>Name<input class="row-name" type="text" placeholder="${kind === "builds" ? `Build ${n}` : `Encounter ${n}`}" value="${esc(v.name)}"></label>
-        <label>wowsims link<input class="row-link" type="url" inputmode="url" spellcheck="false" placeholder="https://www.wowsims.com/forever/hunter/dps/?i=${kind === "builds" ? "tcmx" : "er"}#…" value="${esc(v.link)}"></label>
+        <label>wowsims link<input class="row-link" type="url" inputmode="url" spellcheck="false" placeholder="https://www.wowsims.com/forever/hunter/dps/?i=${kind === "builds" ? "trcmx" : "e"}#…" value="${esc(v.link)}"></label>
       </div>
       <button type="button" class="remove" aria-label="Remove">✕</button>`;
     row.querySelector(".remove").addEventListener("click", () => { row.remove(); save(); estimate(); });
@@ -241,7 +241,7 @@ async function run() {
     const minutes = (iterWork * MS_PER_ITERATION) / engine.threads / 60000;
     progress(`About ${simsPlanned.toLocaleString()} sims, roughly ${minutes < 1 ? "under a minute" : `${Math.ceil(minutes)} min`} on ${engine.threads} thread${engine.threads > 1 ? "s" : ""}…`);
 
-    const byEncounter = E.map(() => ({ stage2: [], notes: [], warnings: [] }));
+    const byEncounter = E.map(() => ({ stage2: [], notes: [] }));
     for (const p of pairsList) {
       const label = `${p.build} × ${p.encounter}`;
       const seed = 1 + Math.floor(Math.random() * 2 ** 30);
@@ -263,10 +263,6 @@ async function run() {
       await Promise.all(cands.map((c) => sim(p.m.settings, c.swaps, P.s2, seed).then((r) => { c.dps = r.dps; })));
       for (const c of cands) byEncounter[p.ei].stage2.push({ ...c, pair: p });
       byEncounter[p.ei].notes.push(note);
-      for (const w of p.m.warnings || []) {
-        const line = `⚠️ ${p.build}: ${w}`;
-        if (!byEncounter[p.ei].warnings.includes(line)) byEncounter[p.ei].warnings.push(line);
-      }
     }
     // Final stage per encounter, across builds, all with one seed.
     for (const [ei, e] of E.entries()) {
@@ -281,7 +277,7 @@ async function run() {
         c.link = await engine.call("gearoptLink", { settings: c.pair.m.settings, gear: c.swaps });
         c.gearLink = await engine.call("gearoptLink", { settings: c.pair.m.settings, gear: c.swaps, categories: "g" });
       }
-      renderEncounter(e.name || `Encounter ${ei + 1}`, pairsList.find((p) => p.ei === ei).m, top, enc.notes, pool.names, P.final, enc.warnings);
+      renderEncounter(e.name || `Encounter ${ei + 1}`, pairsList.find((p) => p.ei === ei).m, top, enc.notes, pool.names, P.final);
     }
     $("progress").hidden = true;
   } catch (err) {
@@ -333,13 +329,12 @@ function diffText(c, best, names) {
   return `${n} items · vs #1: ${[...new Set(diffs)].join(", ")}`;
 }
 
-function renderEncounter(name, m, top, notes, names, finalIters, warnings = []) {
+function renderEncounter(name, m, top, notes, names, finalIters) {
   const best = top[0]?.dps || 0;
   const sec = document.createElement("section");
   sec.className = "card";
   sec.innerHTML = `<h2>${esc(name)}</h2>
-    <p class="muted small">${esc(m.targets.join(", "))} · ${Math.round(m.duration)} s fight · rotation from the ${m.rotationFrom === "build" ? "build link" : "encounter link"} · DPS at ${finalIters.toLocaleString()} iterations</p>
-    ${warnings.length ? `<p class="warn small">${warnings.map(esc).join("<br>")}</p>` : ""}
+    <p class="muted small">${esc(m.targets.join(", "))} · ${Math.round(m.duration)} s fight · DPS at ${finalIters.toLocaleString()} iterations</p>
     <div class="table-scroll"><table class="opt-table">
       <thead><tr><th class="num">#</th><th>Build</th><th class="num">DPS</th><th>Gear set</th><th>wowsims</th></tr></thead>
       <tbody>${top.map((c, i) => `<tr>
