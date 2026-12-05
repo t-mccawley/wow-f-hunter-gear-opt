@@ -233,6 +233,7 @@ type ItemInfo struct {
 	SetID       int32     `json:"setId,omitempty"`
 	Ranged      bool      `json:"ranged,omitempty"`        // bow/gun/crossbow/thrown slot item
 	ReqProf     string    `json:"reqProfession,omitempty"` // profession needed to equip
+	Unique      bool      `json:"unique,omitempty"`
 }
 
 type EquipRef struct {
@@ -378,7 +379,7 @@ func (d *db) info(it *proto.UIItem, sfx int32) ItemInfo {
 		ID: it.Id, Suffix: sfx, Name: it.Name, Icon: it.Icon, Ilvl: it.Ilvl, ReqLvl: it.ReqLvl, Phase: it.Phase,
 		Quality: trimEnum(it.Quality.String(), "ItemQuality"), SlotName: slotNames[it.Type], Sources: d.sources(it),
 		SuffixOpts: it.RandomSuffixOptions, SetName: it.SetName, SetID: it.SetId,
-		Ranged: it.Type == proto.ItemType_ItemTypeRanged,
+		Ranged: it.Type == proto.ItemType_ItemTypeRanged, Unique: it.Unique,
 	}
 	if it.RequiredProfession != proto.Profession_ProfessionUnknown {
 		info.ReqProf = trimEnum(it.RequiredProfession.String(), "Profession")
@@ -585,6 +586,8 @@ type SimInput struct {
 	Potions       []int32 `json:"potions,omitempty"`
 	ConjuredItems []int32 `json:"conjuredItems,omitempty"`
 	ResourcePot   int32   `json:"resourcePot,omitempty"`
+	// ReplaceGear sims exactly the swaps as the whole gear set (every other slot empty).
+	ReplaceGear bool `json:"replaceGear,omitempty"`
 }
 
 type SimOutput struct {
@@ -602,20 +605,11 @@ func APISim(in SimInput) SimOutput {
 		return SimOutput{Error: err.Error()}
 	}
 	player := googleProto.Clone(orEmpty(s.Player)).(*proto.Player)
-	if player.Equipment == nil {
-		player.Equipment = &proto.EquipmentSpec{}
+	base := player.Equipment
+	if in.ReplaceGear {
+		base = nil
 	}
-	for len(player.Equipment.Items) <= int(proto.ItemSlot_ItemSlotRanged) {
-		player.Equipment.Items = append(player.Equipment.Items, &proto.ItemSpec{})
-	}
-	for _, sw := range in.Swaps {
-		old := player.Equipment.Items[sw.Slot]
-		spec := &proto.ItemSpec{Id: sw.ID, RandomSuffix: sw.Suffix}
-		if in.KeepEnchants && old != nil && sw.ID != 0 {
-			spec.Enchant = old.Enchant
-		}
-		player.Equipment.Items[sw.Slot] = spec
-	}
+	player.Equipment = gearSpec(base, in.Swaps, in.KeepEnchants)
 	// Equipping a one-hander or off-hand while wielding a two-hander drops the two-hander.
 	d := getDB()
 	mh := player.Equipment.Items[proto.ItemSlot_ItemSlotMainHand]

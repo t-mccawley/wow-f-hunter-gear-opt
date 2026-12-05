@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hunter Gear Set Optimizer</title>
+  <meta name="description" content="For each encounter and build, find the gear set from your item pool that gives a WoW Forever Hunter the most DPS.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏹</text></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <nav class="pages" aria-label="Pages"><a href="./">Upgrade planner</a><a href="optimizer.html" aria-current="page">Gear set optimizer</a></nav>
+      <h1>🏹 Gear Set Optimizer <span class="tag">WoW Forever</span></h1>
+      <p class="lede">For each encounter and build, finds which items from your pool, one per slot, give the most DPS,
+        using the <a href="https://github.com/wowsims/forever" target="_blank" rel="noopener">wowsims</a> engine in your browser.</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card" id="card-builds">
+      <h2 class="card-head"><button type="button" aria-expanded="true"><span class="step">1</span> Builds<span class="chev" aria-hidden="true"></span></button></h2>
+      <div class="card-body">
+        <p class="muted small">A name and a wowsims link with talents, rotation, consumables, buffs/debuffs and misc settings
+          (Export → Link with those categories ticked; gear in the link is ignored).</p>
+        <div class="rows" id="builds"></div>
+        <button type="button" class="link-btn" id="add-build">+ Add build</button>
+      </div>
+    </section>
+
+    <section class="card" id="card-encounters">
+      <h2 class="card-head"><button type="button" aria-expanded="true"><span class="step">2</span> Encounters<span class="chev" aria-hidden="true"></span></button></h2>
+      <div class="card-body">
+        <p class="muted small">A name and a wowsims link with the Encounter category (fight length, targets).</p>
+        <div class="rows" id="encounters"></div>
+        <button type="button" class="link-btn" id="add-encounter">+ Add encounter</button>
+      </div>
+    </section>
+
+    <section class="card" id="card-pool">
+      <h2 class="card-head"><button type="button" aria-expanded="true"><span class="step">3</span> Item pool<span class="chev" aria-hidden="true"></span></button></h2>
+      <div class="card-body">
+        <label for="pool">Every item you have access to, separated by commas or new lines: names, item IDs or Wowhead links.
+          List an item twice if you have two copies (e.g. two of the same ring).</label>
+        <textarea id="pool" rows="7" spellcheck="false" placeholder="Beaststalker's Cap, Mark of Fordring, Truestrike Shoulders, Devilsaur Gauntlets, Devilsaur Leggings, Windreaver Greaves, Satyr's Bow, Hand of Justice, Blackhand's Breadth, …"></textarea>
+        <p id="pool-summary" class="muted small"></p>
+      </div>
+    </section>
+
+    <section class="card" id="card-run">
+      <h2 class="card-head"><button type="button" aria-expanded="true"><span class="step">4</span> Search<span class="chev" aria-hidden="true"></span></button></h2>
+      <div class="card-body">
+        <div class="grid">
+          <div>
+            <label for="precision">Precision</label>
+            <select id="precision">
+              <option value="fast">Fast (100 → 500 → 2,000 iterations)</option>
+              <option value="standard" selected>Standard (200 → 1,000 → 5,000)</option>
+              <option value="precise">Precise (400 → 2,000 → 10,000)</option>
+            </select>
+          </div>
+          <div>
+            <label for="cap">Max gear sets per build &amp; encounter</label>
+            <select id="cap">
+              <option value="250">250</option>
+              <option value="1000" selected>1,000</option>
+              <option value="4000">4,000</option>
+              <option value="15000">15,000 (slow)</option>
+            </select>
+          </div>
+        </div>
+        <p class="muted small">Every combination is simmed when the pool allows at most this many gear sets. Bigger pools
+          are first narrowed: each item is simmed in its slot and the best few per slot are kept (set pieces stay in so set
+          bonuses can count). Gear sets are simmed in stages: all of them briefly, then the best again with more iterations.
+          Items are simmed without enchants.</p>
+        <p id="estimate" class="muted small"></p>
+        <div class="buttons">
+          <button id="run" class="primary" type="button" disabled>Loading simulator…</button>
+          <button id="stop" class="secondary" type="button" hidden>Stop</button>
+        </div>
+        <div id="progress" class="progress" hidden><div class="bar"><span></span></div><p class="status"></p></div>
+      </div>
+    </section>
+
+    <div id="results"></div>
+  </main>
+
+  <footer class="wrap small muted">
+    <p>Simulation by <a href="https://github.com/wowsims/forever" target="_blank" rel="noopener">wowsims/forever</a> (MIT).
+      Not affiliated with Blizzard Entertainment. <span id="build-info"></span></p>
+  </footer>
+
+  <script type="module" src="optimizer.js"></script>
+</body>
+</html>

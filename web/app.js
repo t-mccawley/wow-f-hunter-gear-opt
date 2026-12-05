@@ -1,3 +1,4 @@
+import { engine } from "./engine.js";
 import { MARKETS, DEFAULT_MARKET, housesFor, getPrices, recipes, vendorPrices, fmtGold, snapshotStatus } from "./prices.js";
 
 const $ = (id) => document.getElementById(id);
@@ -32,66 +33,7 @@ const PERSIST = ["link", "items", "market", "iters", "gph", "confidence", "tip-p
   "t05-done", "ad-hours", "av-standing", "av-progress", "av-rep", "av-minutes", "bg-hours", "raid-hours", "raid-drop", "quest-hours", "rep-hours", "pvp-hours", "world-hours", "buy-hours"];
 const PERSIST_CHECKS = ["ad-honored", "keep-enchants", "av-quests"];
 
-// ----------------------------------------------------------------------------- simulator (WebAssembly in workers)
-class Engine {
-  constructor() { this.workers = []; this.idle = []; this.queue = []; this.pending = new Map(); this.seq = 0; }
 
-  async load(onStatus) {
-    onStatus("Downloading simulator (≈5 MB, cached after the first visit)…");
-    const res = await fetch("sim/gearopt.wasm.gz");
-    if (!res.ok) throw new Error(`couldn't download the simulator (${res.status})`);
-    let bytes;
-    if (res.headers.get("content-encoding")?.includes("gzip")) {
-      bytes = await res.arrayBuffer();
-    } else {
-      bytes = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
-    }
-    onStatus("Compiling simulator…");
-    const module = await WebAssembly.compile(bytes);
-    const n = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 1));
-    await Promise.all(Array.from({ length: n }, async () => {
-      const w = new Worker("sim-worker.js");
-      w.onmessage = (e) => this.#done(w, e.data);
-      w.onerror = (e) => console.error("worker error", e);
-      this.workers.push(w);
-      await this.#send(w, { type: "init", module });
-      this.idle.push(w);
-    }));
-    this.#pump();
-  }
-
-  get threads() { return this.workers.length; }
-
-  #send(w, msg) {
-    const id = ++this.seq;
-    return new Promise((resolve, reject) => { this.pending.set(id, { resolve, reject }); w.postMessage({ ...msg, id }); });
-  }
-
-  #done(w, data) {
-    const p = this.pending.get(data.id);
-    this.pending.delete(data.id);
-    if (!p) return;
-    if (data.error) p.reject(new Error(data.error)); else p.resolve(data.ok);
-    if (w.busy) { w.busy = false; this.idle.push(w); this.#pump(); }
-  }
-
-  #pump() {
-    while (this.idle.length && this.queue.length) {
-      const w = this.idle.shift();
-      const { msg, resolve, reject } = this.queue.shift();
-      w.busy = true;
-      this.#send(w, msg).then(resolve, reject);
-    }
-  }
-
-  call(type, arg) {
-    return new Promise((resolve, reject) => {
-      this.queue.push({ msg: { type, arg: typeof arg === "string" ? arg : JSON.stringify(arg) }, resolve, reject });
-      this.#pump();
-    });
-  }
-}
-const engine = new Engine();
 
 // ----------------------------------------------------------------------------- static data
 const loadJSON = (path, fallback) => fetch(path, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : fallback)).catch(() => fallback);

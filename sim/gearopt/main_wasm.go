@@ -67,6 +67,23 @@ func main() {
 		}
 		return APISim(in), nil
 	})
+	export("gearoptMerge", func(arg string) (any, error) {
+		var in struct {
+			Build     string `json:"build"`
+			Encounter string `json:"encounter"`
+		}
+		if err := json.Unmarshal([]byte(arg), &in); err != nil {
+			return nil, err
+		}
+		return APIMerge(in.Build, in.Encounter)
+	})
+	export("gearoptLink", func(arg string) (any, error) {
+		var in LinkInput
+		if err := json.Unmarshal([]byte(arg), &in); err != nil {
+			return nil, err
+		}
+		return APIEncodeLink(in)
+	})
 	js.Global().Set("gearoptReady", true)
 	select {}
 }

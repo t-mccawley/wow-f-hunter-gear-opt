@@ -1,6 +1,11 @@
 # wow-f-hunter-gear-opt
 
-Gear upgrade planner for WoW Forever Hunters: **https://t-mccawley.github.io/wow-f-hunter-gear-opt/**
+Gear tools for WoW Forever Hunters: **https://t-mccawley.github.io/wow-f-hunter-gear-opt/**
+
+- **Upgrade planner** (`index.html`): which items to chase, what each is worth in DPS, gold and time.
+- **Gear set optimizer** (`optimizer.html`): for each encounter and build (wowsims links), the gear set from your item
+  pool with the most DPS. It sims every combination when the pool allows; bigger pools are narrowed per slot first
+  (set pieces kept), then gear sets are simmed in stages (low → medium → high iterations).
 
 Paste your [wowsims](https://www.wowsims.com/forever/hunter/dps/) link and a list of items, and the site:
 
