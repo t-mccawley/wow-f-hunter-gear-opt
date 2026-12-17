@@ -915,7 +915,10 @@ function renderChart(rows) {
   fig.hidden = !data.length;
   if (!data.length) return;
   const slot = $("slot-filter").value;
-  $("chart-title").textContent = `Top ${data.length} ${slot ? `${slot.toLowerCase()} ` : ""}upgrades by ${m.label.toLowerCase()}`;
+  const typeNames = { item: "gear", consumable: "consumable", enchant: "enchant" };
+  const onTypes = [...document.querySelectorAll("#type-toggles button[aria-pressed=true]")].map((b) => typeNames[b.dataset.type]);
+  const what = onTypes.length === 3 ? "" : `${onTypes.join(" + ")} `;
+  $("chart-title").textContent = `Top ${data.length} ${what}${slot ? `${slot.toLowerCase()} ` : ""}upgrades by ${m.label.toLowerCase()}`;
   const max = Math.max(...data.map((r) => r[key]), 1e-9);
   const TYPES = [["item", "Gear"], ["consumable", "Consumables"], ["enchant", "Enchants"]];
   const present = TYPES.filter(([t]) => data.some((r) => r.type === t));
@@ -1144,9 +1147,15 @@ async function init() {
     $("enchants").value = EXAMPLE_ENCHANTS; store.set("enchants", EXAMPLE_ENCHANTS);
   });
   $("show-all").addEventListener("change", renderTable);
-  for (const b of document.querySelectorAll("#type-toggles button")) {
+  // Category buttons: with all on, tapping one shows only that category; after that each tap adds or removes one;
+  // turning the last one off turns them all back on.
+  const typeBtns = [...document.querySelectorAll("#type-toggles button")];
+  for (const b of typeBtns) {
     b.addEventListener("click", () => {
-      b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
+      const on = typeBtns.filter((x) => x.getAttribute("aria-pressed") === "true");
+      if (on.length === typeBtns.length) typeBtns.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      else b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
+      if (!typeBtns.some((x) => x.getAttribute("aria-pressed") === "true")) typeBtns.forEach((x) => x.setAttribute("aria-pressed", "true"));
       if (state.rows.length) renderTable();
     });
   }
