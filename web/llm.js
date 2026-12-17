@@ -63,7 +63,7 @@ wowsims simulator (relative to current gear) and the cheapest way to get it with
 - Tarnished Undermine Reals items: Reals are a shared currency from dungeon bosses (once per boss per day)
 - crafted items: materials + crafter tip; AH items: current price
 - type "consumable" rows (elixirs, potions, food, arrows): the DPS a consumable adds (or, if already used, what dropping
-  it loses); goldCost is per use (arrows per full quiver), a recurring cost rather than a one-time purchase
+  it loses; arrows are compared with Jagged Arrow); goldCost is per use (arrows per full quiver), a recurring cost rather than a one-time purchase
 - type "enchant" rows: enchanting the item worn in that slot; cost = materials + crafter tip (or the scope/kit item). An
   enchant on a slot you are about to replace is wasted unless it is re-applied to the new item
 "Item sets" rows sim several pieces of one set together; a large "bonus" means the set bonus is worth chasing as a

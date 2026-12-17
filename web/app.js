@@ -24,6 +24,7 @@ Legionite Glaive
 Barbarous Blade`;
 const EXAMPLE_CONSUMES = "Greater Mageblood Elixir, Major Mana Potion, Elixir of the Mongoose, Thorium Headed Arrow, Smoked Desert Dumplings";
 const EXAMPLE_ENCHANTS = "Enchant Gloves - Superior Agility, Enchant Bracer - Greater Agility, Enchant Boots - Greater Agility, Enchant Cloak - Lesser Agility, Biznicks 247x128 Accurascope";
+const JAGGED_ARROW = 11285; // every arrow is compared with Jagged Arrows
 const splitList = (text) => text.split(/[\n,]/).map((s) => s.trim()).filter((s) => s && !s.startsWith("#"));
 
 // ----------------------------------------------------------------------------- storage (per-device conveniences)
@@ -343,6 +344,9 @@ async function run() {
       for (const swaps of info.swapOptions || []) tasks.push({ info, swaps });
     }
     const consumeTasks = consumes.filter((c) => !c.error);
+    // Arrows are all compared with Jagged Arrow (whatever the link uses), so one reference sim with Jagged Arrows.
+    const arrowRef = consumeTasks.some((c) => c.ammo) ? { id: JAGGED_ARROW, ammo: true, name: "Jagged Arrow", ref: true } : null;
+    if (arrowRef) consumeTasks.push(arrowRef);
     const enchantTasks = enchants.flatMap((e) => (e.error ? [] : e.slots.filter((sl) => !sl.already).map((sl) => ({ e, sl }))));
     let done = 0;
     let total = tasks.length + consumeTasks.length + enchantTasks.length + 1;
@@ -359,7 +363,7 @@ async function run() {
     ]);
     const basePromise = engine.call("gearoptSim", simArgs([])).then((r) => { tick("items"); return r; });
     const consumePromise = Promise.all(consumeTasks.map((c) => engine.call("gearoptSim",
-      { settings: ch.settings, swaps: [], iterations, seed, consume: { id: c.id, ammo: !!c.ammo, remove: !!c.inSpec } })
+      { settings: ch.settings, swaps: [], iterations, seed, consume: { id: c.id, ammo: !!c.ammo, remove: !c.ammo && !!c.inSpec } })
       .then((r) => { tick("consumables"); return { c, r }; })));
     const enchantPromise = Promise.all(enchantTasks.map((t) => engine.call("gearoptSim",
       { settings: ch.settings, swaps: [], iterations, seed, enchants: [{ slot: t.sl.slot, effect: t.e.effect }] })
@@ -392,6 +396,11 @@ async function run() {
     state.consumes = consumes.map((c) => {
       const r = consumeSims.get(c);
       if (c.error || !r || r.error) return { c, error: c.error || r?.error || "sim failed" };
+      if (c.ammo) {
+        const ref = consumeSims.get(arrowRef);
+        if (!ref || ref.error) return { c, error: ref?.error || "Jagged Arrow reference sim failed" };
+        return { c, delta: c.id === JAGGED_ARROW ? 0 : r.dps - ref.dps };
+      }
       return { c, delta: c.inSpec ? base.dps - r.dps : r.dps - base.dps };
     });
     // Enchants: each slot it can go on (+0 where it's already on), best slot per enchant, best enchant per query.
@@ -563,8 +572,8 @@ function buildRows() {
     if (error) return finish({ ...row, delta: null, pct: null });
     row.delta = delta;
     row.pct = (delta / base) * 100;
-    row.replaces = c.inSpec ? "" : (c.replaces || []).join(" + ");
-    row.sub = [c.inSpec ? "already in your link: valued by removing it" : "", row.replaces ? `replaces ${row.replaces}` : "", consumeUnit(c, A).label];
+    row.replaces = c.ammo ? "" : c.inSpec ? "" : (c.replaces || []).join(" + ");
+    row.sub = [c.ammo ? (c.id === JAGGED_ARROW ? "the reference arrow (+0)" : "compared with Jagged Arrow") : c.inSpec ? "already in your link: valued by removing it" : "", row.replaces ? `replaces ${row.replaces}` : "", consumeUnit(c, A).label];
     if (!isUpgradePct(row.pct, A)) return finish(notUpgrade(row, c.warnings, A));
     return finish(withAcq(row, consumeAcq(c, state.ctx, A), c.warnings, A));
   });
