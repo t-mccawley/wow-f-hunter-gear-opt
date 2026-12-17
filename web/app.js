@@ -32,7 +32,7 @@ const store = {
   get(k) { try { return localStorage.getItem(`hgp:${k}`); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem(`hgp:${k}`) : localStorage.setItem(`hgp:${k}`, v); } catch { /* private mode */ } },
 };
-const PERSIST = ["link", "items", "consumes", "enchants", "min-upgrade", "arrows-qty", "libram-hours", "market", "iters", "gph", "confidence", "tip-pct", "tip-min", "tip-max", "dungeon-hours", "ten-hours",
+const PERSIST = ["link", "items", "consumes", "enchants", "min-upgrade", "arrow-minutes", "libram-hours", "market", "iters", "gph", "confidence", "tip-pct", "tip-min", "tip-max", "dungeon-hours", "ten-hours",
   "dungeon-drop", "trash-drop", "comp-5", "comp-10", "comp-5r", "comp-10r", "reals-have", "reals-rate", "reals-day",
   "t05-done", "ad-hours", "av-standing", "av-progress", "av-rep", "av-minutes", "bg-hours", "raid-hours", "raid-drop", "quest-hours", "rep-hours", "pvp-hours", "world-hours", "buy-hours"];
 const PERSIST_CHECKS = ["ad-honored", "keep-enchants", "av-quests"];
@@ -50,6 +50,8 @@ function staticData() {
     loadJSON("data/vendor_prices.json", { prices: {} }),
   ]).then(([drops, forever, rec, vend]) => {
     VENDOR = new Map(Object.entries(vend.prices || {}).map(([k, v]) => [Number(k), v]));
+    // Reagents Forever AH's recipe data marks as bought from a vendor count too.
+    for (const r of Object.values(rec || {})) for (const g of r.reagents || []) if (g.vendor && !VENDOR.has(g.id)) VENDOR.set(g.id, g.vendor);
     return { drops: drops.items || {}, forever, recipes: rec };
   });
   return dataPromise;
@@ -93,7 +95,7 @@ const slotGroup = (info) => SLOT_GROUP[info.slotName] || info.slotName || "";
 
 function settings() {
   return {
-    minUpgradePct: Math.max(0, Number($("min-upgrade").value || 0.5)), arrowsQty: num("arrows-qty") || 3200,
+    minUpgradePct: Math.max(0, Number($("min-upgrade").value || 0.5)), arrowMinutes: $("arrow-minutes").value === "" ? 30 : num("arrow-minutes"),
     libramHours: $("libram-hours").value === "" ? 2 : num("libram-hours"),
     goldPerHour: num("gph"), tipPct: num("tip-pct"), tipMinGold: num("tip-min"), tipMaxGold: num("tip-max"),
     dungeonRunHours: num("dungeon-hours"), tenManRunHours: num("ten-hours"),
@@ -347,6 +349,7 @@ async function run() {
     setProgress(0, "Reading your character…");
     const ch = await engine.call("gearoptDecode", link);
     state.character = ch;
+    state.fightSeconds = Number(ch.settings?.encounter?.duration) || 180;
     renderCharacter(ch);
     const resolved = queries.length ? await engine.call("gearoptResolve", { settings: ch.settings, queries }) : [];
     const consumes = consumeQueries.length ? await engine.call("gearoptResolveConsumes", { settings: ch.settings, queries: consumeQueries }) : [];
@@ -637,10 +640,36 @@ function withAcq(row, acq, warnings, A) {
   return row;
 }
 
-/** What one use of a consumable is: a quiver of arrows, or one potion / elixir / food / flask. */
+/** Arrows shot per second for a bow of this speed: straight lines through 1.5 s = 0.67/s, 2.5 s = 0.40/s and
+ *  2.9 s = 0.34/s, extended past both ends. */
+const ARROW_RATE = [[1.5, 0.67], [2.5, 0.4], [2.9, 0.34]];
+function arrowsPerSecond(speed) {
+  const [a, b] = speed < ARROW_RATE[1][0] ? [ARROW_RATE[0], ARROW_RATE[1]] : [ARROW_RATE[1], ARROW_RATE[2]];
+  return Math.max(0.05, a[1] + ((speed - a[0]) * (b[1] - a[1])) / (b[0] - a[0]));
+}
+
+/** How many of a consumable one fight uses, so its cost is the cost of one fight:
+ *  elixirs, flasks, food, scrolls: 1 (the buff lasts the fight); potions and runes: one per 2-minute cooldown;
+ *  explosives: one per 1-minute cooldown; arrows: boss plus trash (default 30 min) at the bow's rate of fire. */
 function consumeUnit(c, A) {
-  if (c.ammo) return { qty: A.arrowsQty, label: `priced per ${A.arrowsQty.toLocaleString()} arrows (a full quiver)` };
-  return { qty: 1, label: "priced per use" };
+  const fight = state.fightSeconds || 180;
+  const fightTxt = `${Math.round(fight / 6) / 10} min fight`;
+  if (c.ammo) {
+    const bow = (state.character?.equipped || []).find((e) => e.slot === 16)?.item;
+    const speed = bow?.weaponSpeed || 2.9;
+    const rate = arrowsPerSecond(speed);
+    const qty = Math.ceil(rate * A.arrowMinutes * 60);
+    return { qty, label: `per fight: ${qty.toLocaleString()} arrows (${A.arrowMinutes} min of boss + trash at ${rate.toFixed(2)}/s, ${speed.toFixed(1)} s ${bow ? "bow" : "bow assumed"})` };
+  }
+  if (c.kind === "Potion" || c.kind === "Conjured") {
+    const qty = Math.max(1, Math.ceil(fight / 120));
+    return { qty, label: `per fight: ${qty} (${fightTxt}, 2 min cooldown)` };
+  }
+  if (c.kind === "Explosive") {
+    const qty = Math.max(1, Math.ceil(fight / 60));
+    return { qty, label: `per fight: ${qty} (${fightTxt}, 1 min cooldown)` };
+  }
+  return { qty: 1, label: "per fight: 1 (lasts the whole fight)" };
 }
 
 const tipFor = (mats, A) => Math.round(Math.min(A.tipMaxGold * 1e4, Math.max(A.tipMinGold * 1e4, mats * A.tipPct / 100)));
@@ -801,7 +830,8 @@ function visibleRows() {
   const showAll = $("show-all").checked;
   const slot = $("slot-filter").value;
   const A = settings();
-  return state.rows.filter((r) => (showAll || isUpgrade(r, A)) && (!slot || r.group === slot));
+  const types = new Set([...document.querySelectorAll("#type-toggles button[aria-pressed=true]")].map((b) => b.dataset.type));
+  return state.rows.filter((r) => types.has(r.type) && (showAll || isUpgrade(r, A)) && (!slot || r.group === slot));
 }
 
 function renderTable() {
@@ -1111,6 +1141,12 @@ async function init() {
     $("enchants").value = EXAMPLE_ENCHANTS; store.set("enchants", EXAMPLE_ENCHANTS);
   });
   $("show-all").addEventListener("change", renderTable);
+  for (const b of document.querySelectorAll("#type-toggles button")) {
+    b.addEventListener("click", () => {
+      b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
+      if (state.rows.length) renderTable();
+    });
+  }
   $("slot-filter").addEventListener("change", renderTable);
   document.querySelector("#results tbody").addEventListener("click", (e) => {
     const btn = e.target.closest(".item-name");

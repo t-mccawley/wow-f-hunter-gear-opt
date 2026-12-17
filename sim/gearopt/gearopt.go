@@ -246,6 +246,7 @@ type ItemInfo struct {
 	Ranged      bool      `json:"ranged,omitempty"`        // bow/gun/crossbow/thrown slot item
 	ReqProf     string    `json:"reqProfession,omitempty"` // profession needed to equip
 	Unique      bool      `json:"unique,omitempty"`
+	WeaponSpeed float64   `json:"weaponSpeed,omitempty"` // seconds, for weapons and ranged weapons
 }
 
 type EquipRef struct {
@@ -391,7 +392,7 @@ func (d *db) info(it *proto.UIItem, sfx int32) ItemInfo {
 		ID: it.Id, Suffix: sfx, Name: it.Name, Icon: it.Icon, Ilvl: it.Ilvl, ReqLvl: it.ReqLvl, Phase: it.Phase,
 		Quality: trimEnum(it.Quality.String(), "ItemQuality"), SlotName: slotNames[it.Type], Sources: d.sources(it),
 		SuffixOpts: it.RandomSuffixOptions, SetName: it.SetName, SetID: it.SetId,
-		Ranged: it.Type == proto.ItemType_ItemTypeRanged, Unique: it.Unique,
+		Ranged: it.Type == proto.ItemType_ItemTypeRanged, Unique: it.Unique, WeaponSpeed: it.WeaponSpeed,
 	}
 	if it.RequiredProfession != proto.Profession_ProfessionUnknown {
 		info.ReqProf = trimEnum(it.RequiredProfession.String(), "Profession")

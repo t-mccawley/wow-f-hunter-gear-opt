@@ -83,12 +83,14 @@
           <h3>Upgrades</h3>
           <div class="grid">
             <div><label for="min-upgrade">Smallest upgrade to count (% DPS)</label><input id="min-upgrade" type="number" min="0" step="0.1" value="0.5"></div>
-            <div><label for="arrows-qty">Arrows priced per purchase <small>(a full quiver)</small></label><input id="arrows-qty" type="number" min="200" step="200" value="3200"></div>
+            <div><label for="arrow-minutes">Minutes of shooting per boss <small>(incl. trash, for arrows)</small></label><input id="arrow-minutes" type="number" min="1" step="5" value="30"></div>
             <div><label for="libram-hours">Hours per Libram quest <small>(Arcanum enchants)</small></label><input id="libram-hours" type="number" min="0" step="0.5" value="2"></div>
           </div>
           <p class="muted small">Anything that gains less than this is not an upgrade: it is listed only with "Show what isn't an
-            upgrade" and no prices or crafting costs are looked up for it. Consumables are priced per use (one potion, elixir, food
-            or flask); enchants cost their materials plus the crafter tip below (or the item, for scopes and kits). Neither counts any time: their
+            upgrade" and no prices or crafting costs are looked up for it. Consumables cost what one fight uses: one elixir, flask or food
+            (the buff lasts the fight); one potion or rune per 2 minutes of the fight length in your link (e.g. 2 for 3 min);
+            arrows for the minutes above (boss plus trash) at your bow's rate of fire (2.9 s bow ≈ 0.34 arrows/s, 2.5 s ≈ 0.40,
+            1.5 s ≈ 0.67, in between and beyond by straight lines); enchants cost their materials plus the crafter tip below (or the item, for scopes and kits). Neither counts any time: their
             total cost is just the gold. The exception is an Arcanum (head/leg enchant from a Dire Maul Libram quest): its AH
             materials plus the hours above at your gold per hour, since some materials can't be bought. Add a slot in brackets
             to pick one, e.g. <code>Arcanum of Rapidity (Head)</code>.</p>
@@ -178,6 +180,11 @@
             </table>
           </div>
           <p class="muted small" id="weights-note"></p>
+        </div>
+        <div class="type-toggles" id="type-toggles" role="group" aria-label="Show">
+          <button type="button" class="chip" data-type="item" aria-pressed="true"><span class="swatch t-item" aria-hidden="true"></span>Gear</button>
+          <button type="button" class="chip" data-type="consumable" aria-pressed="true"><span class="swatch t-consumable" aria-hidden="true"></span>Consumables</button>
+          <button type="button" class="chip" data-type="enchant" aria-pressed="true"><span class="swatch t-enchant" aria-hidden="true"></span>Enchants</button>
         </div>
         <div class="toolbar">
           <label class="inline">Slot

@@ -54,6 +54,12 @@ jobs:
           python3 scripts/ah_prices.py snapshot --out web/data
           cp data/*.json web/data/
 
+      - name: Version the scripts so a deploy is never served from a stale browser cache
+        run: |
+          V="${GITHUB_SHA::8}"
+          sed -i -E "s#(\"|')(\./)?(app|engine|prices|llm|optimizer|sim-worker)\.js(\"|')#\1\2\3.js?v=$V\4#g; s#\"sim/gearopt\.wasm\.gz\"#\"sim/gearopt.wasm.gz?v=$V\"#; s#\"sim/wasm_exec\.js\"#\"sim/wasm_exec.js?v=$V\"#; s#\"\./vendor/anthropic\.js\"#\"./vendor/anthropic.js?v=$V\"#" web/*.js web/*.html
+          grep -c "?v=$V" web/*.js web/*.html
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

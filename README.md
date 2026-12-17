@@ -20,8 +20,8 @@ Paste your [wowsims](https://www.wowsims.com/forever/hunter/dps/) link and a lis
    Every assumption can be changed in **Advanced settings**.
 5. **Values consumables and enchants** too (optional lists). Each consumable is simmed on its own (arrows are compared with Jagged Arrow): one
    your link already uses is valued by removing it, a new one is added, replacing whatever it can't stack with. Each enchant
-   is simmed on the item you wear in its slot (+0 if that slot already has it). Consumables are priced per use (arrows per
-   full quiver of 3,200); enchants cost their materials (from the Wowhead recipe tooltip) plus the crafter tip, or the
+   is simmed on the item you wear in its slot (+0 if that slot already has it). Consumables cost what one fight uses (one elixir/flask/food;
+   one potion or rune per 2 minutes of fight; arrows for 30 minutes of boss + trash at the bow's rate of fire); enchants cost their materials (from the Wowhead recipe tooltip) plus the crafter tip, or the
    scope/kit item.
 6. Counts only gains of at least **0.5% DPS** (adjustable) as upgrades; nothing below that is priced or looked up.
 7. Shows a **sortable, slot-filterable table** of upgrades, a **bar chart** of the top 10, and an **item sets** table that
