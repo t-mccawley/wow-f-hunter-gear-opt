@@ -817,11 +817,14 @@ function renderCharacter(ch) {
     <div class="gear">${gear}</div>${(ch.warnings || []).map((w) => `<p class="warn small">⚠ ${esc(w)}</p>`).join("")}`;
 }
 
+/** Total cost (in gold): whole gold when large, gold and silver below 10g. */
+const fmtTotal = (g) => (g < 10 ? fmtGold(g * 1e4) : `${Math.round(g).toLocaleString()}g`);
+
 const METRICS = {
   delta: { label: "DPS gain", fmt: (v) => `+${v.toFixed(1)}`, higher: true },
   pct: { label: "DPS gain (%)", fmt: (v) => `+${v.toFixed(1)}%`, higher: true },
   value: { label: "DPS per 100g of total cost", fmt: (v) => v.toFixed(v < 10 ? 2 : 1), higher: true },
-  effGold: { label: "Total cost (cheapest first)", fmt: (v) => `${Math.round(v).toLocaleString()}g`, higher: false },
+  effGold: { label: "Total cost (cheapest first)", fmt: (v) => fmtTotal(v), higher: false },
   gold: { label: "Gold cost (cheapest first)", fmt: (v) => fmtGold(v), higher: false },
   hours: { label: "Time to get (fastest first)", fmt: (v) => fmtHours(v), higher: false },
 };
@@ -898,7 +901,7 @@ function rowHtml(r) {
     <td class="src" data-label="Where to get it">${src}</td>
     <td data-label="Gold" class="num">${r.goldText}</td>
     <td data-label="Time" class="num">${time}</td>
-    <td data-label="Total cost" class="num">${r.effGold == null ? "—" : `${Math.round(r.effGold).toLocaleString()}g`}</td>
+    <td data-label="Total cost" class="num">${r.effGold == null ? "—" : fmtTotal(r.effGold)}</td>
     <td data-label="DPS/100g" class="num">${r.value == null ? "—" : r.value.toFixed(r.value < 10 ? 2 : 1)}</td></tr>`;
 }
 
