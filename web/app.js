@@ -277,20 +277,22 @@ function tier05Option(info, t05, ctx, A) {
 }
 
 // Stats for the stat-weight table (wowsims' Hunter EP stats, plus Stamina and Spirit), with the amount added per sim.
+// `add` is how much is added in the sim; `unit` is how much of it one table row is worth. Hit, crit, haste and expertise
+// are ratings inside the sim: at level 60, 10 rating = 1% hit, 14 = 1% crit, 10 = 1% haste, 10 = 1% expertise.
 const WEIGHT_STATS = [
-  { name: "Ranged Attack Power", idx: 15, add: 40 },
-  { name: "Attack Power (melee)", idx: 14, add: 40 },
-  { name: "Agility", idx: 1, add: 20 },
-  { name: "Strength", idx: 0, add: 20 },
-  { name: "Intellect", idx: 3, add: 20 },
-  { name: "Spirit", idx: 13, add: 20 },
-  { name: "Stamina", idx: 2, add: 20 },
-  { name: "MP5", idx: 31, add: 10 },
-  { name: "Hit rating", idx: 17, add: 10 },
-  { name: "Crit rating", idx: 18, add: 10 },
-  { name: "Haste rating", idx: 19, add: 10 },
-  { name: "Armor penetration", idx: 20, add: 40 },
-  { name: "Expertise rating", idx: 21, add: 10 },
+  { name: "Ranged Attack Power", idx: 15, add: 40, unit: 1, unitLabel: "+1" },
+  { name: "Attack Power (melee)", idx: 14, add: 40, unit: 1, unitLabel: "+1" },
+  { name: "Agility", idx: 1, add: 20, unit: 1, unitLabel: "+1" },
+  { name: "Strength", idx: 0, add: 20, unit: 1, unitLabel: "+1" },
+  { name: "Intellect", idx: 3, add: 20, unit: 1, unitLabel: "+1" },
+  { name: "Spirit", idx: 13, add: 20, unit: 1, unitLabel: "+1" },
+  { name: "Stamina", idx: 2, add: 20, unit: 1, unitLabel: "+1" },
+  { name: "MP5", idx: 31, add: 10, unit: 1, unitLabel: "+1" },
+  { name: "Hit chance", idx: 17, add: 10, unit: 10, unitLabel: "+1%" },
+  { name: "Crit chance", idx: 18, add: 14, unit: 14, unitLabel: "+1%" },
+  { name: "Haste", idx: 19, add: 10, unit: 10, unitLabel: "+1%" },
+  { name: "Armor penetration", idx: 20, add: 40, unit: 1, unitLabel: "+1" },
+  { name: "Expertise", idx: 21, add: 10, unit: 10, unitLabel: "+1%" },
 ];
 // Hunters shoot: the simulator's plain Attack Power only feeds melee, so EP is normalized to Ranged Attack Power.
 const AP_IDX = 15;
@@ -618,21 +620,21 @@ function buyOptions(id, qty, ctx, A, what, { craftedBy = null, vendor = true } =
   const opts = [];
   const p = ctx.prices.get(id);
   const many = qty > 1 ? `${qty.toLocaleString()} × ` : "";
-  if (p?.buy) opts.push({ kind: "ah", where: "Auction house", gold: p.buy * qty, hours: A.buyHours,
+  if (p?.buy) opts.push({ kind: "ah", where: "Auction house", gold: p.buy * qty, hours: null,
     text: `Buy on the AH: ${many}${fmtGold(p.buy)} (${p.quantity ?? "?"} listed)` });
   const r = ctx.recipes[id];
   if (r) {
     const c = craftCost(r, ctx.prices, A);
     const mats = c.mats * qty, tip = tipFor(mats, A);
-    opts.push({ kind: "craft", where: "Crafted", gold: mats + tip, hours: A.buyHours,
+    opts.push({ kind: "craft", where: "Crafted", gold: mats + tip, hours: null,
       text: `Crafted (${r.profession}): materials ${fmtGold(mats)} + tip ${fmtGold(tip)}${c.complete ? "" : " — some materials unpriced"}`,
       detail: c.lines.map((g) => `${+(g.qty * qty / (r.made || 1)).toFixed(2)} × ${g.name} @ ${fmtGold(g.unit)}${g.vendor ? " (vendor)" : ""}`) });
   }
-  if (craftedBy && !r) opts.push({ kind: "craft", where: "Crafted", gold: null, hours: A.buyHours, text: `Crafted (${craftedBy}) — no recipe price data` });
+  if (craftedBy && !r) opts.push({ kind: "craft", where: "Crafted", gold: null, hours: null, text: `Crafted (${craftedBy}) — no recipe price data` });
   const v = vendor ? ctx.vendor.get(id) : null;
-  if (v) opts.push({ kind: "vendor", where: "Vendor", gold: v * qty, hours: A.buyHours + 0.3, text: `Vendor price: ${many}${fmtGold(v)}`,
+  if (v) opts.push({ kind: "vendor", where: "Vendor", gold: v * qty, hours: null, text: `Vendor price: ${many}${fmtGold(v)}`,
     detail: ["Not on the AH; this is the game's vendor price for it, so check that a vendor actually sells it"] });
-  if (!opts.length) opts.push({ kind: "unknown", where: "", gold: null, hours: A.buyHours, text: `${what}: no AH listing, recipe or vendor price found` });
+  if (!opts.length) opts.push({ kind: "unknown", where: "", gold: null, hours: null, text: `${what}: no AH listing, recipe or vendor price found` });
   return opts;
 }
 
@@ -653,12 +655,12 @@ function enchantAcq(e, ctx, A) {
       .filter((o) => o.kind !== "unknown");
     const mats = ctx.enchantMats?.get(e.craftSpell);
     if (!ctx.recipes[e.itemId] && mats?.length) opts.push(matsOption(mats, ctx, A, `Crafted (${e.craftedBy})`, "Crafted"));
-    if (!opts.length) opts.push({ kind: "unknown", where: "", gold: null, hours: A.buyHours, text: `${e.name}: no AH listing, recipe or vendor price found` });
+    if (!opts.length) opts.push({ kind: "unknown", where: "", gold: null, hours: null, text: `${e.name}: no AH listing, recipe or vendor price found` });
     return pickBest(opts, [], A);
   }
   const mats = ctx.enchantMats?.get(e.castSpell);
   if (!mats?.length) {
-    return pickBest([{ kind: "enchant", where: "Enchanter", gold: null, hours: A.buyHours, text: "Enchanter: materials unknown (Wowhead tooltip unavailable)" }], [], A);
+    return pickBest([{ kind: "enchant", where: "Enchanter", gold: null, hours: null, text: "Enchanter: materials unknown (Wowhead tooltip unavailable)" }], [], A);
   }
   return pickBest([matsOption(mats, ctx, A, "Enchanter", "Enchanter")], [], A);
 }
@@ -673,7 +675,7 @@ function matsOption(mats, ctx, A, label, where) {
     return `${g.qty} × ${g.name} @ ${fmtGold(unit)}`;
   });
   const tip = tipFor(total, A);
-  return { kind: "craft", where, gold: total + tip, hours: A.buyHours, detail: lines,
+  return { kind: "craft", where, gold: total + tip, hours: null, detail: lines,
     text: `${label}: materials ${fmtGold(total)} + tip ${fmtGold(tip)}${complete ? "" : " — some materials unpriced"}` };
 }
 
@@ -821,12 +823,16 @@ function renderChart(rows) {
   const slot = $("slot-filter").value;
   $("chart-title").textContent = `Top ${data.length} ${slot ? `${slot.toLowerCase()} ` : ""}upgrades by ${m.label.toLowerCase()}`;
   const max = Math.max(...data.map((r) => r[key]), 1e-9);
+  const TYPES = [["item", "Gear"], ["consumable", "Consumables"], ["enchant", "Enchants"]];
+  const present = TYPES.filter(([t]) => data.some((r) => r.type === t));
+  $("chart-legend").hidden = present.length < 2;
+  $("chart-legend").innerHTML = present.map(([t, label]) => `<span><span class="swatch t-${t}" aria-hidden="true"></span>${label}</span>`).join("");
   fig.querySelector(".bars").innerHTML = data.map((r, i) => {
     const pctW = Math.max(1, (r[key] / max) * 100);
     const tip = `${r.name}: +${r.delta.toFixed(1)} DPS (${r.pct.toFixed(1)}%) · ${r.goldText} · ${fmtHours(r.hours)} · ${r.howToGet}`;
-    return `<div class="bar-row" role="listitem" tabindex="0" data-i="${i}" aria-label="${esc(`${r.name}, ${m.fmt(r[key])}`)}" title="${esc(tip)}">
+    return `<div class="bar-row" role="listitem" tabindex="0" data-i="${i}" aria-label="${esc(`${r.name} (${r.type === "item" ? "gear" : r.type}), ${m.fmt(r[key])}`)}" title="${esc(tip)}">
       <span class="bar-label">${esc(r.name)}</span>
-      <span class="bar-track"><span class="bar-area"><span class="bar-fill" style="width:${pctW}%"></span><span class="bar-value" style="left:${pctW}%">${esc(m.fmt(r[key]))}</span></span></span>
+      <span class="bar-track"><span class="bar-area"><span class="bar-fill t-${r.type}" style="width:${pctW}%"></span><span class="bar-value" style="left:${pctW}%">${esc(m.fmt(r[key]))}</span></span></span>
     </div>`;
   }).join("");
   fig.querySelectorAll(".bar-row").forEach((el) => {
@@ -850,7 +856,8 @@ function renderWeights() {
   const w = state.weights;
   const box = $("weights");
   if (!w || w.base?.error) { box.hidden = true; return; }
-  const perPoint = (x) => (x.r.error ? null : (x.r.dps - w.base.dps) / x.add);
+  // DPS per unit: one point, or 1% for the rating stats.
+  const perPoint = (x) => (x.r.error ? null : ((x.r.dps - w.base.dps) / x.add) * (x.unit || 1));
   const ap = w.runs.find((x) => x.idx === AP_IDX);
   const apPer = ap ? perPoint(ap) : null;
   const rows = w.runs.map((x) => ({ ...x, per: perPoint(x) })).filter((x) => x.per != null)
@@ -858,11 +865,11 @@ function renderWeights() {
     .sort((a, b) => (b.ep ?? b.per) - (a.ep ?? a.per));
   box.hidden = false;
   $("weights-table").querySelector("tbody").innerHTML = rows.map((x) => `<tr class="${x.idx === AP_IDX ? "ref" : ""}">
-    <td>${esc(x.name)}</td>
+    <td>${esc(x.name)} <span class="muted small">(${x.unitLabel})</span></td>
     <td class="num">${x.ep == null ? "—" : x.ep.toFixed(2)}</td>
-    <td class="num">${x.per * 10 >= 0 ? "+" : ""}${(x.per * 10).toFixed(2)}</td></tr>`).join("");
+    <td class="num">${x.per >= 0 ? "+" : ""}${x.per.toFixed(Math.abs(x.per) < 1 ? 3 : 2)}</td></tr>`).join("");
   const oom = w.base.oomSeconds || 0;
-  $("weights-note").innerHTML = `Each stat simmed with extra points at ${w.iterations.toLocaleString()} iterations, same random seed; values near 0 are within noise. `
+  $("weights-note").innerHTML = `DPS gained from +1 of a stat, or +1% for hit, crit, haste and expertise (the sim counts those as ratings: 10 = 1% hit, 14 = 1% crit). EP divides that by the DPS from +1 Ranged Attack Power. Each stat simmed with extra points at ${w.iterations.toLocaleString()} iterations, same random seed; values near 0 are within noise. `
     + (oom > 5 ? `<span class="warn">⚠️ You're out of mana about ${Math.round(oom)} s per fight, which is why Intellect, Spirit and MP5 weigh so much. A mana potion or buffs in your wowsims link change this.</span>` : "");
 }
 
