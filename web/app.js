@@ -47,9 +47,28 @@ function staticData() {
     loadJSON("data/drop_rates.json", { items: {} }),
     loadJSON("data/forever_sources.json", { reals: { items: {}, dungeons: {} }, tier05: { parts: {}, upgrades: {} }, tenManBosses: { names: [] } }),
     recipes(),
-  ]).then(([drops, forever, rec]) => ({ drops: drops.items || {}, forever, recipes: rec }));
+    loadJSON("data/vendor_prices.json", { prices: {} }),
+  ]).then(([drops, forever, rec, vend]) => {
+    VENDOR = new Map(Object.entries(vend.prices || {}).map(([k, v]) => [Number(k), v]));
+    return { drops: drops.items || {}, forever, recipes: rec };
+  });
   return dataPromise;
 }
+
+/** Copper per unit for items NPC vendors sell (data/vendor_prices.json: wow-classic-items + hand-added). */
+let VENDOR = new Map();
+
+/** The cheaper of the AH price and the vendor price (if a vendor sells it). `extraVendor` is a vendor price from
+ *  another source (Forever AH's recipe data). */
+function matPrice(id, prices, extraVendor = null) {
+  const ah = prices.get(id)?.buy || null;
+  const vendors = [VENDOR.get(id), extraVendor].filter((v) => v > 0);
+  const vend = vendors.length ? Math.min(...vendors) : null;
+  if (ah && (!vend || ah <= vend)) return { unit: ah, from: "AH" };
+  if (vend) return { unit: vend, from: "vendor" };
+  return { unit: null, from: null };
+}
+const priceTag = (m) => (m.from === "vendor" ? " (vendor)" : "");
 
 // ----------------------------------------------------------------------------- UI helpers
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -94,10 +113,11 @@ function settings() {
 function craftCost(recipe, prices, A) {
   let mats = 0, complete = true;
   const lines = recipe.reagents.map((g) => {
-    const unit = g.vendor || prices.get(g.id)?.buy || null;
+    const m = matPrice(g.id, prices, g.vendor);
+    const unit = m.unit;
     if (!unit) complete = false;
     mats += (unit || 0) * g.qty;
-    return { ...g, unit };
+    return { ...g, unit, from: m.from };
   });
   mats = Math.round(mats / (recipe.made || 1));
   const tip = Math.round(Math.min(A.tipMaxGold * 1e4, Math.max(A.tipMinGold * 1e4, mats * A.tipPct / 100)));
@@ -175,7 +195,7 @@ function acquisition(info, ctx, A, depth = 0) {
           opts.push({
             kind: "craft", blocked, where: "Crafted",
             text: `Crafted (${s.profession}): materials ${fmtGold(c.mats)} + tip ${fmtGold(c.tip)}${c.complete ? "" : " — some materials unpriced"}${blocked ? ` — you'd need ${s.profession}` : ""}`,
-            gold: c.total, hours: A.buyHours, detail: c.lines.map((g) => `${g.qty} × ${g.name} @ ${fmtGold(g.unit)}${g.vendor ? " (vendor)" : ""}`),
+            gold: c.total, hours: A.buyHours, detail: c.lines.map((g) => `${g.qty} × ${g.name} @ ${fmtGold(g.unit)}${priceTag(g)}`),
           });
         } else {
           opts.push({ kind: "craft", blocked, where: "Crafted", text: `Crafted (${s.profession}) — no recipe price data`, gold: null, hours: A.buyHours });
@@ -454,7 +474,7 @@ async function run() {
       .flatMap((x) => (data.forever.enchantQuests?.[String(x.e.itemId)]?.materials || []).map((g) => g.id).filter(Boolean));
     const ownIds = [...itemIds, ...upBaseIds, ...upConsumes.map((x) => x.c.id), ...enchantItemIds, ...questMatIds];
     const reagentIds = [
-      ...ownIds.flatMap((id) => (data.recipes[id]?.reagents || []).filter((g) => !g.vendor).map((g) => g.id)),
+      ...ownIds.flatMap((id) => (data.recipes[id]?.reagents || []).map((g) => g.id)),
       ...[...enchantMats.values()].flatMap((m) => (m || []).map((g) => g.id)),
     ];
     const market = $("market").value;
@@ -464,8 +484,6 @@ async function run() {
     const vendorIds = [
       ...upItems.filter((c) => c.info.sources?.some((s) => s.kind === "vendor") && !prices.get(c.info.id)?.buy
         && !data.forever.reals?.items?.[String(c.info.id)] && !data.forever.tier05?.upgrades?.[String(c.info.id)]).map((c) => c.info.id),
-      ...[...upConsumes.map((x) => x.c.id), ...upEnchants.filter((x) => x.e.kind === "item" && x.e.vendor).map((x) => x.e.itemId)]
-        .filter((id) => !prices.get(id)?.buy && !data.recipes[id]),
     ];
     const vendor = vendorIds.length ? await vendorPrices(vendorIds) : new Map();
     const professions = [ch.profession1, ch.profession2].filter((p) => p && p !== "None" && p !== "ProfessionUnknown");
@@ -640,12 +658,17 @@ function buyOptions(id, qty, ctx, A, what, { craftedBy = null, vendor = true } =
     const mats = c.mats * qty, tip = tipFor(mats, A);
     opts.push({ kind: "craft", where: "Crafted", gold: mats + tip, hours: null,
       text: `Crafted (${r.profession}): materials ${fmtGold(mats)} + tip ${fmtGold(tip)}${c.complete ? "" : " — some materials unpriced"}`,
-      detail: c.lines.map((g) => `${+(g.qty * qty / (r.made || 1)).toFixed(2)} × ${g.name} @ ${fmtGold(g.unit)}${g.vendor ? " (vendor)" : ""}`) });
+      detail: c.lines.map((g) => `${+(g.qty * qty / (r.made || 1)).toFixed(2)} × ${g.name} @ ${fmtGold(g.unit)}${priceTag(g)}`) });
   }
   if (craftedBy && !r) opts.push({ kind: "craft", where: "Crafted", gold: null, hours: null, text: `Crafted (${craftedBy}) — no recipe price data` });
-  const v = vendor ? ctx.vendor.get(id) : null;
-  if (v) opts.push({ kind: "vendor", where: "Vendor", gold: v * qty, hours: null, text: `Vendor price: ${many}${fmtGold(v)}`,
-    detail: ["Not on the AH; this is the game's vendor price for it, so check that a vendor actually sells it"] });
+  // Vendors: only items a vendor actually sells (data/vendor_prices.json); the cheapest option wins.
+  const v = vendor ? VENDOR.get(id) : null;
+  if (v) {
+    const note = ctx.forever.vendorItems?.[String(id)];
+    opts.push({ kind: "vendor", where: "Vendor", gold: v * qty, hours: null,
+      text: `Vendor: ${many}${fmtGold(v)}${note?.requires ? ` · needs ${note.requires}` : ""}`,
+      detail: note ? [`Sold by ${note.vendor}`] : undefined });
+  }
   if (!opts.length) opts.push({ kind: "unknown", where: "", gold: null, hours: null, text: `${what}: no AH listing, recipe or vendor price found` });
   return opts;
 }
@@ -664,7 +687,7 @@ function consumeAcq(c, ctx, A) {
 function enchantAcq(e, ctx, A) {
   if (e.kind === "quest") return questEnchantAcq(e, ctx, A);
   if (e.kind === "item") {
-    const opts = buyOptions(e.itemId, 1, ctx, A, e.name, { craftedBy: ctx.recipes[e.itemId] || ctx.enchantMats?.get(e.craftSpell)?.length ? null : e.craftedBy, vendor: e.vendor })
+    const opts = buyOptions(e.itemId, 1, ctx, A, e.name, { craftedBy: ctx.recipes[e.itemId] || ctx.enchantMats?.get(e.craftSpell)?.length ? null : e.craftedBy })
       .filter((o) => o.kind !== "unknown");
     const mats = ctx.enchantMats?.get(e.craftSpell);
     if (!ctx.recipes[e.itemId] && mats?.length) opts.push(matsOption(mats, ctx, A, `Crafted (${e.craftedBy})`, "Crafted"));
@@ -691,26 +714,26 @@ function questEnchantAcq(e, ctx, A) {
     let gold = 0, complete = true;
     const detail = q.materials.map((g) => {
       if (!g.id) return `${g.qty} × ${g.name}: ${g.note || "not sold on the AH"} (in the quest time)`;
-      const unit = ctx.prices.get(g.id)?.buy || null;
-      if (!unit) complete = false;
-      gold += (unit || 0) * g.qty;
-      return `${g.qty} × ${g.name} @ ${fmtGold(unit)}${unit ? "" : " (no AH listing)"}`;
+      const m = matPrice(g.id, ctx.prices);
+      if (!m.unit) complete = false;
+      gold += (m.unit || 0) * g.qty;
+      return `${g.qty} × ${g.name} @ ${fmtGold(m.unit)}${m.unit ? priceTag(m) : " (no AH listing or vendor)"}`;
     });
     detail.push(`Turn in to ${q.npc} (${q.zone}): ~${A.libramHours} h including gathering what the AH doesn't sell`);
     opts.push({ kind: "quest", where: q.zone, gold, hours: A.libramHours, detail,
-      text: `Quest: ${q.quest} (${q.zone}) · AH materials ${fmtGold(gold)} + ~${A.libramHours} h${complete ? "" : " — some materials unpriced"}` });
+      text: `Quest: ${q.quest} (${q.zone}) · materials ${fmtGold(gold)} + ~${A.libramHours} h${complete ? "" : " — some materials unpriced"}` });
   }
   return pickBest(opts, [], A);
 }
 
-/** Materials (from a Wowhead recipe tooltip) at AH prices, plus the crafter tip. */
+/** Materials (from a Wowhead recipe tooltip) at the cheaper of AH and vendor prices, plus the crafter tip. */
 function matsOption(mats, ctx, A, label, where) {
   let total = 0, complete = true;
   const lines = mats.map((g) => {
-    const unit = ctx.prices.get(g.id)?.buy || ctx.vendor.get(g.id) || null;
-    if (!unit) complete = false;
-    total += (unit || 0) * g.qty;
-    return `${g.qty} × ${g.name} @ ${fmtGold(unit)}`;
+    const m = matPrice(g.id, ctx.prices);
+    if (!m.unit) complete = false;
+    total += (m.unit || 0) * g.qty;
+    return `${g.qty} × ${g.name} @ ${fmtGold(m.unit)}${priceTag(m)}`;
   });
   const tip = tipFor(total, A);
   return { kind: "craft", where, gold: total + tip, hours: null, detail: lines,

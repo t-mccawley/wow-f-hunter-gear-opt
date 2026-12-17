@@ -273,5 +273,16 @@
         }
       ]
     }
+  },
+  "vendorItems": {
+    "_about": "Vendor-sold items the wow-classic-items dataset has no vendorPrice for. price is copper for `per` units. Read by scripts/vendor_prices.py.",
+    "19316": {
+      "name": "Ice Threaded Arrow",
+      "price": 5400,
+      "per": 200,
+      "requires": "Honored with Frostwolf Clan / Stormpike Guard",
+      "vendor": "Jekyll Flandring / Grunnda Wolfheart (Horde), Thanthaldis Snowgleam / Gaelden Hammersmith (Alliance)",
+      "source": "https://warcraft.wiki.gg/wiki/Jekyll_Flandring (54s per stack; retrieved 2026-12-17), https://warcraft.wiki.gg/wiki/Ice_Threaded_Arrow"
+    }
   }
 }

@@ -201,17 +201,36 @@ def buy_price(p: dict | None) -> int | None:
     return p.get("min") or p.get("p10") or p.get("market_value")
 
 
+def vendor_prices() -> dict[int, int]:
+    """Copper per unit for items NPC vendors sell (data/vendor_prices.json, made by scripts/vendor_prices.py)."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "vendor_prices.json")
+    try:
+        with open(path) as f:
+            return {int(k): v for k, v in json.load(f)["prices"].items()}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def cheapest(ah: int | None, *vendor: int | None) -> tuple[int | None, str | None]:
+    """The lower of the AH price and any vendor price (vendor only if a vendor sells it)."""
+    v = min((x for x in vendor if x), default=None)
+    if ah and (not v or ah <= v):
+        return ah, "ah"
+    return (v, "vendor") if v else (None, None)
+
+
 def craft_cost(market: str, item_ids: list[int], tip_pct=TIP_PCT, tip_min=TIP_MIN, tip_max=TIP_MAX) -> dict[int, dict]:
     recipes = forever_recipes()
     wanted = {i: recipes[i] for i in item_ids if i in recipes}
     reagent_ids = sorted({g["id"] for r in wanted.values() for g in r["reagents"]})
     p = prices(market, reagent_ids) if reagent_ids else {}
+    vendor = vendor_prices()
     out = {}
     for iid, r in wanted.items():
         mats, lines = 0, []
         for g in r["reagents"]:
-            unit = g["vendor"] or buy_price(p.get(g["id"]))
-            lines.append({**g, "unit": unit})
+            unit, src = cheapest(buy_price(p.get(g["id"])), g["vendor"], vendor.get(g["id"]))
+            lines.append({**g, "unit": unit, "from": src})
             mats += (unit or 0) * g["qty"]
         mats = int(mats / (r["made"] or 1))
         tip = tip_for(mats, tip_pct, tip_min, tip_max)

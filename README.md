@@ -11,7 +11,8 @@ Paste your [wowsims](https://www.wowsims.com/forever/hunter/dps/) link and a lis
 
 1. **Sims every item against your current gear** with the wowsims/forever engine, compiled to WebAssembly and run in your browser (one sim per way to equip it: both ring/trinket slots, either hand, every random "of the …" roll), using the same random seed for every sim.
 2. **Says where to get it** (drop / quest / vendor / crafted / reputation / PvP), from the wowsims item database.
-3. **Prices it** on the auction house you pick (default **US Normal (PvE) · Horde**). Crafted items cost materials plus a **crafter tip**, which is always added.
+3. **Prices it** on the auction house you pick (default **US Normal (PvE) · Horde**). Crafted items cost materials plus a **crafter tip**, which is always added. Anything an NPC vendor sells costs the
+   lower of its AH and vendor price (vendor prices from the MIT [wow-classic-items](https://github.com/nakroma/wow-classic-items) dataset, plus hand-added reputation vendors).
 4. **Estimates the time to get it.** Dungeon drops use real drop chances from Wowhead (where fetched) and a loot-competition
    model (other players rolling, 10-player UBRS, ranged weapons treated separately). Runs needed are the number that
    gives a 90% chance (adjustable) of having the item: 1 − (1 − win chance per run)^runs ≥ 90%. Tier 0.5 pieces count the Tier 0 piece
