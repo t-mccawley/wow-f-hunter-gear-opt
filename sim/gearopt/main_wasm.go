@@ -60,6 +60,20 @@ func main() {
 		}
 		return APIResolve(in.Settings, in.Queries)
 	})
+	resolveWith := func(fn func([]byte, []string) (any, error)) func(string) (any, error) {
+		return func(arg string) (any, error) {
+			var in struct {
+				Settings json.RawMessage `json:"settings"`
+				Queries  []string        `json:"queries"`
+			}
+			if err := json.Unmarshal([]byte(arg), &in); err != nil {
+				return nil, err
+			}
+			return fn(in.Settings, in.Queries)
+		}
+	}
+	export("gearoptResolveConsumes", resolveWith(func(s []byte, q []string) (any, error) { return APIResolveConsumes(s, q) }))
+	export("gearoptResolveEnchants", resolveWith(func(s []byte, q []string) (any, error) { return APIResolveEnchants(s, q) }))
 	export("gearoptSim", func(arg string) (any, error) {
 		var in SimInput
 		if err := json.Unmarshal([]byte(arg), &in); err != nil {

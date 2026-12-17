@@ -44,6 +44,10 @@ type db struct {
 	zones    map[int32]string
 	npcs     map[int32]*proto.UINPC
 	factions map[int32]string
+
+	enchants    []*proto.UIEnchant
+	consumables map[int32]*proto.Consumable
+	consByName  map[string]*proto.Consumable
 }
 
 var (
@@ -66,6 +70,14 @@ func getDB() *db {
 			zones:    map[int32]string{},
 			npcs:     map[int32]*proto.UINPC{},
 			factions: map[int32]string{},
+
+			enchants:    raw.Enchants,
+			consumables: map[int32]*proto.Consumable{},
+			consByName:  map[string]*proto.Consumable{},
+		}
+		for _, c := range raw.Consumables {
+			d.consumables[c.Id] = c
+			d.consByName[strings.ToLower(strings.TrimSpace(c.Name))] = c
 		}
 		for _, it := range raw.Items {
 			d.items[it.Id] = it
@@ -588,6 +600,10 @@ type SimInput struct {
 	ResourcePot   int32   `json:"resourcePot,omitempty"`
 	// ReplaceGear sims exactly the swaps as the whole gear set (every other slot empty).
 	ReplaceGear bool `json:"replaceGear,omitempty"`
+	// Consume adds (or with Remove, takes away) one consumable or arrow; see extras.go.
+	Consume *ConsumeOp `json:"consume,omitempty"`
+	// Enchants put enchants (by effect id) on the items in those slots.
+	Enchants []EnchantOp `json:"enchants,omitempty"`
 }
 
 type SimOutput struct {
@@ -640,6 +656,14 @@ func APISim(in SimInput) SimOutput {
 		player.Consumables.ConjuredItems = in.ConjuredItems
 		if in.ResourcePot != 0 {
 			player.Consumables.ResourcePotId = in.ResourcePot
+		}
+	}
+	if in.Consume != nil {
+		applyConsume(player, *in.Consume)
+	}
+	for _, e := range in.Enchants {
+		if int(e.Slot) < len(player.Equipment.Items) && player.Equipment.Items[e.Slot] != nil {
+			player.Equipment.Items[e.Slot].Enchant = e.Effect
 		}
 	}
 	req := buildRequest(s, player, in.Iterations, in.Seed)

@@ -30,12 +30,23 @@
     </section>
 
     <section class="card" id="card-items">
-      <h2 class="card-head"><button type="button" aria-expanded="true"><span class="step">2</span> Items to consider<span class="chev" aria-hidden="true"></span></button></h2>
+      <h2 class="card-head"><button type="button" aria-expanded="true"><span class="step">2</span> Items, consumables &amp; enchants<span class="chev" aria-hidden="true"></span></button></h2>
       <div class="card-body">
         <label for="items">One per line: item ID, Wowhead link, or exact name. Add <code>:suffixId</code> for a specific random
           roll; without it every "of the …" roll is simmed and the best kept. Lines starting with <code>#</code> are ignored.</label>
         <textarea id="items" rows="8" spellcheck="false" placeholder="16677&#10;Hand of Justice&#10;https://www.wowhead.com/forever/item=18323/satyrs-bow&#10;Devilsaur Gauntlets"></textarea>
         <button type="button" class="link-btn" id="example-items">Use an example list</button>
+
+        <label for="consumes">Consumables <small>(optional)</small>: names, item IDs or Wowhead links, separated by commas or new
+          lines. Arrows count too (e.g. Thorium Headed Arrow). Each is simmed on its own: one your link already uses is valued by
+          taking it away; a new one is added (replacing what it can't stack with, like another food).</label>
+        <textarea id="consumes" rows="3" spellcheck="false" placeholder="Greater Mageblood Elixir, Major Mana Potion, Elixir of the Mongoose, Thorium Headed Arrow"></textarea>
+
+        <label for="enchants">Enchants <small>(optional)</small>: names like <code>Enchant Boots - Greater Agility</code>, just
+          <code>Greater Agility</code> (every slot it exists for), a scope name, or a Wowhead link. Each is simmed on the item you
+          wear in that slot; a slot that already has it counts as +0.</label>
+        <textarea id="enchants" rows="3" spellcheck="false" placeholder="Enchant Gloves - Superior Agility, Enchant Bracer - Greater Agility, Biznicks 247x128 Accurascope"></textarea>
+        <button type="button" class="link-btn" id="example-extras">Use example consumables &amp; enchants</button>
       </div>
     </section>
 
@@ -67,6 +78,15 @@
         </div>
         <details class="assumptions">
           <summary>Advanced settings</summary>
+
+          <h3>Upgrades</h3>
+          <div class="grid">
+            <div><label for="min-upgrade">Smallest upgrade to count (% DPS)</label><input id="min-upgrade" type="number" min="0" step="0.1" value="0.5"></div>
+            <div><label for="arrows-qty">Arrows priced per purchase <small>(a full quiver)</small></label><input id="arrows-qty" type="number" min="200" step="200" value="3200"></div>
+          </div>
+          <p class="muted small">Anything that gains less than this is not an upgrade: it is listed only with "Show what isn't an
+            upgrade" and no prices or crafting costs are looked up for it. Consumables are priced per use (one potion, elixir, food
+            or flask); enchants cost their materials plus the crafter tip below (or the item, for scopes and kits).</p>
 
           <h3>Dungeon drops</h3>
           <p class="muted small">Drop chances come from Wowhead (<code>wowhead-item-data</code> skill) where known; otherwise the assumed chances below are used and the row says "assumed".</p>
@@ -161,6 +181,7 @@
               <option>Head</option><option>Neck</option><option>Shoulder</option><option>Back</option><option>Chest</option>
               <option>Wrist</option><option>Hands</option><option>Waist</option><option>Legs</option><option>Feet</option>
               <option>Finger</option><option>Trinket</option><option>Weapon</option><option>Ranged</option>
+              <option>Consumable</option><option>Enchant</option>
             </select>
           </label>
           <label class="inline">Sort by
@@ -176,7 +197,7 @@
               <option value="name:1">Name</option>
             </select>
           </label>
-          <label class="check"><input id="show-all" type="checkbox"> Show items that aren't upgrades</label>
+          <label class="check"><input id="show-all" type="checkbox"> Show what isn't an upgrade</label>
         </div>
         <p class="muted small" id="price-note"></p>
 

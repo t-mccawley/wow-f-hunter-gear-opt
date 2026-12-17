@@ -17,9 +17,15 @@ Paste your [wowsims](https://www.wowsims.com/forever/hunter/dps/) link and a lis
    gives a 90% chance (adjustable) of having the item: 1 − (1 − win chance per run)^runs ≥ 90%. Tier 0.5 pieces count the Tier 0 piece
    plus the remaining quest-chain parts. Tarnished Undermine Real items count farming time from your current Reals.
    Every assumption can be changed in **Advanced settings**.
-5. Shows a **sortable, slot-filterable table** of upgrades, a **bar chart** of the top 10, and an **item sets** table that
+5. **Values consumables and enchants** too (optional lists). Each consumable (arrows included) is simmed on its own: one
+   your link already uses is valued by removing it, a new one is added, replacing whatever it can't stack with. Each enchant
+   is simmed on the item you wear in its slot (+0 if that slot already has it). Consumables are priced per use (arrows per
+   full quiver of 3,200); enchants cost their materials (from the Wowhead recipe tooltip) plus the crafter tip, or the
+   scope/kit item.
+6. Counts only gains of at least **0.5% DPS** (adjustable) as upgrades; nothing below that is priced or looked up.
+7. Shows a **sortable, slot-filterable table** of upgrades, a **bar chart** of the top 10, and an **item sets** table that
    sims set pieces together so set bonuses (e.g. Devilsaur 2-piece) show up.
-6. Asks **Claude** (with your own Anthropic API key, sent only from your browser to the Anthropic API) to rank each
+8. Asks **Claude** (with your own Anthropic API key, sent only from your browser to the Anthropic API) to rank each
    item, or for an overall plan grouped by dungeon, quest chain, Reals farming or battlegrounds.
 
 ## How it's built

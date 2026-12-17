@@ -25,6 +25,8 @@ func main() {
 	potions := flag.String("potions", "", "comma-separated potion item ids to sim with")
 	conjured := flag.String("conjured", "", "comma-separated conjured item ids to sim with")
 	resPot := flag.Int("resource-pot", 0, "resource potion id for the APL potion slot")
+	consumes := flag.String("consumes", "", "comma-separated consumables/arrows to value one at a time")
+	enchants := flag.String("enchants", "", "comma-separated enchants to value one at a time")
 	flag.Parse()
 
 	link, err := os.ReadFile(*linkFile)
@@ -64,6 +66,42 @@ func main() {
 		}{{"Agility", 1}, {"Intellect", 3}, {"Spirit", 13}, {"Hit rating", 17}, {"Crit rating", 18}, {"Ranged AP", 15}, {"Stamina", 2}} {
 			o := APISim(extra(SimInput{Settings: dec.Settings, Iterations: int32(*iters), BonusStats: map[int]float64{st.idx: 10}}))
 			fmt.Printf("  +10 %-11s %+6.2f DPS   out of mana %.1f s\n", st.name, o.DPS-base.DPS, o.OomSeconds)
+		}
+	}
+	if *consumes != "" {
+		cs, err := APIResolveConsumes(dec.Settings, strings.Split(*consumes, ","))
+		must(err)
+		fmt.Printf("\nConsumables (baseline %.1f):\n", base.DPS)
+		for _, c := range cs {
+			if c.Error != "" {
+				fmt.Printf("  %-32s ERROR %s\n", c.Query, c.Error)
+				continue
+			}
+			o := APISim(extra(SimInput{Settings: dec.Settings, Iterations: int32(*iters), Consume: &ConsumeOp{ID: c.ID, Ammo: c.Ammo, Remove: c.InSpec}}))
+			gain := o.DPS - base.DPS
+			if c.InSpec {
+				gain = -gain
+			}
+			fmt.Printf("  %-32s %-8s inSpec=%-5v %+7.1f dps  replaces %v %s\n", c.Name, c.Kind, c.InSpec, gain, c.Replaces, o.Error)
+		}
+	}
+	if *enchants != "" {
+		es, err := APIResolveEnchants(dec.Settings, strings.Split(*enchants, ","))
+		must(err)
+		fmt.Printf("\nEnchants (baseline %.1f):\n", base.DPS)
+		for _, e := range es {
+			if e.Error != "" {
+				fmt.Printf("  %-40s ERROR %s\n", e.Query+" → "+e.Name, e.Error)
+				continue
+			}
+			for _, sl := range e.Slots {
+				gain := 0.0
+				if !sl.Already {
+					o := APISim(extra(SimInput{Settings: dec.Settings, Iterations: int32(*iters), Enchants: []EnchantOp{{Slot: sl.Slot, Effect: e.Effect}}}))
+					gain = o.DPS - base.DPS
+				}
+				fmt.Printf("  %-40s slot %2d (%s, now %q) %-10s cast %d item %d %+7.1f dps\n", e.Name, sl.Slot, sl.Item, sl.CurrentName, e.Kind, e.CastSpell, e.ItemID, gain)
+			}
 		}
 	}
 	infos, err := APIResolve(dec.Settings, queries)

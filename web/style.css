@@ -238,3 +238,4 @@ h3 { font-size: 1rem; margin: 16px 0 6px; }
   .opt-table > tbody > tr > td[data-label]::before { content: attr(data-label); display: block; font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
   .opt-table .links a { display: inline-block; margin-right: 14px; }
 }
+.kind-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: .7rem; font-weight: 600; line-height: 1.6; vertical-align: 1px; background: var(--chip, rgba(127,127,127,.18)); color: var(--muted); }

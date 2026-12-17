@@ -144,13 +144,14 @@ export async function recipes() {
   return recipesCache;
 }
 
-/** Vendor buy prices (copper) for items, from Forever AH item details. */
+/** Vendor buy prices (copper per unit) for items, from Forever AH item details. */
 export async function vendorPrices(ids) {
   const out = new Map();
   for (const id of [...new Set(ids)]) {
     try {
       const it = await getJSON(`${FOREVER_AH}/v1/items/${id}`);
-      if (it.purchase_price) out.set(id, it.purchase_price);
+      // Per unit: arrows and the like are sold in stacks (purchase_quantity).
+      if (it.purchase_price) out.set(id, it.purchase_price / (it.purchase_quantity || 1));
     } catch { /* unknown item: leave unpriced */ }
   }
   return out;

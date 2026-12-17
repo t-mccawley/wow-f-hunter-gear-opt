@@ -22,13 +22,16 @@ Satyr's Bow
 Blackcrow
 Legionite Glaive
 Barbarous Blade`;
+const EXAMPLE_CONSUMES = "Greater Mageblood Elixir, Major Mana Potion, Elixir of the Mongoose, Thorium Headed Arrow, Smoked Desert Dumplings";
+const EXAMPLE_ENCHANTS = "Enchant Gloves - Superior Agility, Enchant Bracer - Greater Agility, Enchant Boots - Greater Agility, Enchant Cloak - Lesser Agility, Biznicks 247x128 Accurascope";
+const splitList = (text) => text.split(/[\n,]/).map((s) => s.trim()).filter((s) => s && !s.startsWith("#"));
 
 // ----------------------------------------------------------------------------- storage (per-device conveniences)
 const store = {
   get(k) { try { return localStorage.getItem(`hgp:${k}`); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem(`hgp:${k}`) : localStorage.setItem(`hgp:${k}`, v); } catch { /* private mode */ } },
 };
-const PERSIST = ["link", "items", "market", "iters", "gph", "confidence", "tip-pct", "tip-min", "tip-max", "dungeon-hours", "ten-hours",
+const PERSIST = ["link", "items", "consumes", "enchants", "min-upgrade", "arrows-qty", "market", "iters", "gph", "confidence", "tip-pct", "tip-min", "tip-max", "dungeon-hours", "ten-hours",
   "dungeon-drop", "trash-drop", "comp-5", "comp-10", "comp-5r", "comp-10r", "reals-have", "reals-rate", "reals-day",
   "t05-done", "ad-hours", "av-standing", "av-progress", "av-rep", "av-minutes", "bg-hours", "raid-hours", "raid-drop", "quest-hours", "rep-hours", "pvp-hours", "world-hours", "buy-hours"];
 const PERSIST_CHECKS = ["ad-honored", "keep-enchants", "av-quests"];
@@ -70,6 +73,7 @@ const slotGroup = (info) => SLOT_GROUP[info.slotName] || info.slotName || "";
 
 function settings() {
   return {
+    minUpgradePct: Math.max(0, Number($("min-upgrade").value || 0.5)), arrowsQty: num("arrows-qty") || 3200,
     goldPerHour: num("gph"), tipPct: num("tip-pct"), tipMinGold: num("tip-min"), tipMaxGold: num("tip-max"),
     dungeonRunHours: num("dungeon-hours"), tenManRunHours: num("ten-hours"),
     confidencePct: Math.min(99.9, Math.max(1, num("confidence") || 90)),
@@ -295,6 +299,9 @@ const AP_IDX = 15;
 const state = { character: null, baseline: null, rows: [], setRows: [], sort: { key: "delta", dir: -1 }, ranking: null, plan: null };
 
 // ----------------------------------------------------------------------------- run
+const isUpgradePct = (pct, A) => pct != null && pct >= A.minUpgradePct && pct > 0;
+const isUpgrade = (r, A = settings()) => isUpgradePct(r.pct, A);
+
 async function run() {
   const btn = $("run");
   btn.disabled = true;
@@ -304,17 +311,22 @@ async function run() {
     const link = $("link").value.trim();
     if (!link) throw new Error("Paste your wowsims link first.");
     const queries = $("items").value.split("\n").map((s) => s.trim()).filter((s) => s && !s.startsWith("#"));
-    if (!queries.length) throw new Error("Add at least one item to consider.");
+    const consumeQueries = splitList($("consumes").value);
+    const enchantQueries = splitList($("enchants").value);
+    if (!queries.length && !consumeQueries.length && !enchantQueries.length) throw new Error("Add at least one item, consumable or enchant to consider.");
     const iterations = Number($("iters").value);
     const seed = 1 + Math.floor(Math.random() * 2 ** 30);
     const keepEnchants = $("keep-enchants").checked;
+    const A = settings();
     const data = await staticData();
 
     setProgress(0, "Reading your character…");
     const ch = await engine.call("gearoptDecode", link);
     state.character = ch;
     renderCharacter(ch);
-    const resolved = await engine.call("gearoptResolve", { settings: ch.settings, queries });
+    const resolved = queries.length ? await engine.call("gearoptResolve", { settings: ch.settings, queries }) : [];
+    const consumes = consumeQueries.length ? await engine.call("gearoptResolveConsumes", { settings: ch.settings, queries: consumeQueries }) : [];
+    const enchants = enchantQueries.length ? await engine.call("gearoptResolveEnchants", { settings: ch.settings, queries: enchantQueries }) : [];
     // Tier 0 pieces that Tier 0.5 upgrades consume (for their sources and prices).
     const baseIds = [...new Set(resolved.map((i) => data.forever.tier05?.upgrades?.[String(i.id)]?.from).filter(Boolean))];
     const baseInfos = new Map();
@@ -327,8 +339,10 @@ async function run() {
       if (info.error || info.equipped) continue;
       for (const swaps of info.swapOptions || []) tasks.push({ info, swaps });
     }
+    const consumeTasks = consumes.filter((c) => !c.error);
+    const enchantTasks = enchants.flatMap((e) => (e.error ? [] : e.slots.filter((sl) => !sl.already).map((sl) => ({ e, sl }))));
     let done = 0;
-    let total = tasks.length + 1;
+    let total = tasks.length + consumeTasks.length + enchantTasks.length + 1;
     const tick = (what) => setProgress(++done / total, `Simulating ${what} ${done}/${total} on ${engine.threads} thread${engine.threads > 1 ? "s" : ""}…`);
     setProgress(0, `Simulating 0/${total}…`);
     const simArgs = (swaps) => ({ settings: ch.settings, swaps, iterations, seed, keepEnchants });
@@ -341,12 +355,19 @@ async function run() {
       ...WEIGHT_STATS.map((st) => engine.call("gearoptSim", weightArgs({ [st.idx]: st.add })).then((r) => { tick("stat weights"); return { ...st, r }; })),
     ]);
     const basePromise = engine.call("gearoptSim", simArgs([])).then((r) => { tick("items"); return r; });
+    const consumePromise = Promise.all(consumeTasks.map((c) => engine.call("gearoptSim",
+      { settings: ch.settings, swaps: [], iterations, seed, consume: { id: c.id, ammo: !!c.ammo, remove: !!c.inSpec } })
+      .then((r) => { tick("consumables"); return { c, r }; })));
+    const enchantPromise = Promise.all(enchantTasks.map((t) => engine.call("gearoptSim",
+      { settings: ch.settings, swaps: [], iterations, seed, enchants: [{ slot: t.sl.slot, effect: t.e.effect }] })
+      .then((r) => { tick("enchants"); return { ...t, r }; })));
     const results = await Promise.all(tasks.map((t) => engine.call("gearoptSim", simArgs(t.swaps)).then((r) => { tick("items"); return { ...t, r }; })));
     const base = await basePromise;
     if (base.error) throw new Error(`Baseline sim failed: ${base.error}`);
     state.baseline = { ...base, iterations };
     const [wBase, ...wRuns] = await weightPromise;
     state.weights = { base: wBase, iterations: weightIters, runs: wRuns };
+    const pctOf = (dps) => ((dps - base.dps) / base.dps) * 100;
 
     const bestByInfo = new Map();
     for (const { info, swaps, r } of results) {
@@ -363,6 +384,33 @@ async function run() {
     }
     const items = [...byQuery.values()];
 
+    // Consumables: a consumable the link already uses is worth what removing it loses.
+    const consumeSims = new Map((await consumePromise).map(({ c, r }) => [c, r]));
+    state.consumes = consumes.map((c) => {
+      const r = consumeSims.get(c);
+      if (c.error || !r || r.error) return { c, error: c.error || r?.error || "sim failed" };
+      return { c, delta: c.inSpec ? base.dps - r.dps : r.dps - base.dps };
+    });
+    // Enchants: each slot it can go on (+0 where it's already on), best slot per enchant, best enchant per query.
+    const enchantSims = await enchantPromise;
+    const byEnchantQuery = new Map();
+    for (const e of enchants) {
+      let cand;
+      if (e.error) cand = { e, error: e.error };
+      else {
+        for (const sl of e.slots) {
+          const sim = enchantSims.find((x) => x.e === e && x.sl === sl);
+          const delta = sl.already ? 0 : sim && !sim.r.error ? sim.r.dps - base.dps : null;
+          if (delta == null) continue;
+          if (!cand || delta > cand.delta) cand = { e, sl, delta };
+        }
+        cand = cand || { e, error: enchantSims.find((x) => x.e === e && x.r.error)?.r.error || "sim failed" };
+      }
+      const prev = byEnchantQuery.get(e.query);
+      if (!prev || (prev.delta ?? -Infinity) < (cand.delta ?? -Infinity)) byEnchantQuery.set(e.query, cand);
+    }
+    state.enchants = [...byEnchantQuery.values()];
+
     // Item sets: sim the best candidate pieces of each set together.
     const setPlans = planSets(items, ch);
     if (setPlans.length) {
@@ -373,22 +421,46 @@ async function run() {
       state.setSims = [];
     }
 
-    // Prices
-    const ids = [...items.filter((c) => c.info.id).map((c) => c.info.id), ...baseIds];
-    const reagentIds = ids.flatMap((id) => (data.recipes[id]?.reagents || []).filter((g) => !g.vendor).map((g) => g.id));
+    // Prices: only for upgrades (and set pieces that are an upgrade together); nothing else is priced or crafted.
+    const upItems = items.filter((c) => c.info.id && c.dps != null && isUpgradePct(pctOf(c.dps), A));
+    const setPieceIds = state.setSims.filter((p) => !p.r.error && isUpgradePct(pctOf(p.r.dps), A)).flatMap((p) => p.pieces.map((c) => c.info.id));
+    const itemIds = [...new Set([...upItems.map((c) => c.info.id), ...setPieceIds])];
+    const upBaseIds = baseIds.filter((b) => itemIds.some((id) => data.forever.tier05?.upgrades?.[String(id)]?.from === b));
+    const upConsumes = state.consumes.filter((x) => x.delta != null && isUpgradePct((x.delta / base.dps) * 100, A));
+    const upEnchants = state.enchants.filter((x) => x.delta != null && isUpgradePct((x.delta / base.dps) * 100, A));
+    const enchantItemIds = upEnchants.filter((x) => x.e.kind === "item" && x.e.itemId).map((x) => x.e.itemId);
+    setProgress(1, "Looking up enchant materials…");
+    const enchantMats = new Map();
+    for (const x of upEnchants.filter((x) => x.e.kind === "enchanting" && x.e.castSpell)) {
+      enchantMats.set(x.e.castSpell, await enchantReagents(x.e.castSpell).catch(() => null));
+    }
+    // Scopes and kits the AH recipe list lacks: their crafting spell's reagents, the same way.
+    for (const x of upEnchants.filter((x) => x.e.kind === "item" && x.e.craftSpell && !data.recipes[x.e.itemId])) {
+      enchantMats.set(x.e.craftSpell, await enchantReagents(x.e.craftSpell).catch(() => null));
+    }
+    const ownIds = [...itemIds, ...upBaseIds, ...upConsumes.map((x) => x.c.id), ...enchantItemIds];
+    const reagentIds = [
+      ...ownIds.flatMap((id) => (data.recipes[id]?.reagents || []).filter((g) => !g.vendor).map((g) => g.id)),
+      ...[...enchantMats.values()].flatMap((m) => (m || []).map((g) => g.id)),
+    ];
     const market = $("market").value;
     setProgress(1, "Fetching auction house prices…");
-    const prices = await getPrices(market, $("house").value, [...ids, ...reagentIds], (s) => setProgress(1, s));
-    const vendorIds = items.filter((c) => c.info.sources?.some((s) => s.kind === "vendor") && !prices.get(c.info.id)?.buy
-      && !data.forever.reals?.items?.[String(c.info.id)] && !data.forever.tier05?.upgrades?.[String(c.info.id)]).map((c) => c.info.id);
+    const prices = (ownIds.length || reagentIds.length)
+      ? await getPrices(market, $("house").value, [...ownIds, ...reagentIds], (st) => setProgress(1, st)) : new Map();
+    const vendorIds = [
+      ...upItems.filter((c) => c.info.sources?.some((s) => s.kind === "vendor") && !prices.get(c.info.id)?.buy
+        && !data.forever.reals?.items?.[String(c.info.id)] && !data.forever.tier05?.upgrades?.[String(c.info.id)]).map((c) => c.info.id),
+      ...[...upConsumes.map((x) => x.c.id), ...upEnchants.filter((x) => x.e.kind === "item" && x.e.vendor).map((x) => x.e.itemId)]
+        .filter((id) => !prices.get(id)?.buy && !data.recipes[id]),
+    ];
     const vendor = vendorIds.length ? await vendorPrices(vendorIds) : new Map();
     const professions = [ch.profession1, ch.profession2].filter((p) => p && p !== "None" && p !== "ProfessionUnknown");
-    state.ctx = { prices, recipes: data.recipes, vendor, drops: data.drops, forever: data.forever, baseInfos, professions };
+    state.ctx = { prices, recipes: data.recipes, vendor, drops: data.drops, forever: data.forever, baseInfos, professions, enchantMats };
     state.items = items;
     buildRows();
     const sources = new Set([...prices.values()].map((p) => p.source));
     const asOf = [...prices.values()].map((p) => p.asOf).filter(Boolean).sort().pop();
-    $("price-note").textContent = `Prices: ${MARKETS[market].label}${$("house").value !== "all" ? ` #${$("house").selectedOptions[0].dataset.houseId}` : ""} · ${[...sources].join(" + ") || "no prices found"}${asOf ? ` · as of ${new Date(asOf).toLocaleString()}` : ""}`;
+    $("price-note").textContent = `Prices: ${MARKETS[market].label}${$("house").value !== "all" ? ` #${$("house").selectedOptions[0].dataset.houseId}` : ""} · ${[...sources].join(" + ") || "no prices found"}${asOf ? ` · as of ${new Date(asOf).toLocaleString()}` : ""} · only upgrades (≥ ${A.minUpgradePct}% DPS) are priced`;
     $("progress").hidden = true;
     $("results-card").hidden = false;
     $("llm-card").hidden = false;
@@ -401,6 +473,25 @@ async function run() {
     btn.disabled = false;
     btn.textContent = "Run sims";
   }
+}
+
+/** An Enchanting spell's reagents, read from its Wowhead tooltip: [{id, name, qty}]. */
+const reagentCache = new Map();
+function enchantReagents(spellId) {
+  if (!reagentCache.has(spellId)) {
+    reagentCache.set(spellId, fetch(`https://nether.wowhead.com/forever/tooltip/spell/${spellId}`).then((r) => {
+      if (!r.ok) throw new Error(`Wowhead returned ${r.status}`);
+      return r.json();
+    }).then((j) => {
+      const html = j.tooltip || "";
+      const i = html.indexOf("Reagents:");
+      if (i < 0) return [];
+      const part = html.slice(i).split("</div>")[0];
+      return [...part.matchAll(/item=(\d+)[^"]*">([^<]+)<\/a>(?:&nbsp;\((\d+)\))?/g)]
+        .map((m) => ({ id: Number(m[1]), name: m[2], qty: Number(m[3] || 1) }));
+    }).catch((e) => { reagentCache.delete(spellId); throw e; }));
+  }
+  return reagentCache.get(spellId);
 }
 
 /** For each item set with ≥2 pieces in play (candidates that are upgrades + pieces already worn), the cumulative
@@ -438,38 +529,156 @@ function buildRows() {
   const A = settings();
   const base = state.baseline.dps;
   const eq = new Map((state.character.equipped || []).map((e) => [e.slot, e.item]));
-  state.rows = state.items.map((c, i) => {
+  const finish = (row) => {
+    const r = state.ranking?.get(row.key);
+    row.rank = r?.rank ?? null;
+    row.reason = r?.reason ?? "";
+    return row;
+  };
+  const itemRows = (state.items || []).map((c, i) => {
     const info = c.info;
     const key = String(info.id ? `${info.id}${info.suffix ? `:${info.suffix}` : ""}` : `q${i}`);
-    const row = { key, info, name: info.name || info.query, slot: info.slotName || "", group: slotGroup(info), error: c.error };
-    if (c.error || c.dps == null) return { ...row, delta: null, pct: null };
+    const row = { key, type: "item", info, name: info.name || info.query, slot: info.slotName || "", group: slotGroup(info), error: c.error,
+      whUrl: info.id ? itemUrl(info) : null, tip: info.id ? { type: "item", id: info.id, suffix: info.suffix } : null };
+    if (c.error || c.dps == null) return finish({ ...row, delta: null, pct: null });
     row.delta = c.dps - base;
     row.pct = (row.delta / base) * 100;
     row.dps = c.dps;
     row.replaces = c.swaps.map((s) => (eq.get(s.slot)?.name || `empty ${SLOT_NAMES[s.slot]}`)).join(" + ");
     row.slot = c.swaps.map((s) => SLOT_NAMES[s.slot]).join(" + ");
-    const acq = acquisition(info, state.ctx, A);
-    row.acq = acq;
-    row.where = acq.best?.where || "";
-    row.howToGet = acq.best?.text || "Unknown source";
-    row.allSources = acq.opts.map((o) => o.text);
-    row.gold = acq.best ? acq.best.gold : null;
-    row.goldText = row.gold == null ? "unknown" : row.gold === 0 ? "free" : fmtGold(row.gold);
-    row.hours = acq.best?.hours ?? null;
-    row.effGold = acq.effGold;
-    row.value = row.delta > 0 && row.effGold != null ? (row.delta / Math.max(row.effGold, 1)) * 100 : null;
-    row.warnings = [...(info.warnings || []), ...acq.warnings];
-    const r = state.ranking?.get(key);
-    row.rank = r?.rank ?? null;
-    row.reason = r?.reason ?? "";
-    return row;
+    row.sub = [info.ilvl ? `ilvl ${info.ilvl}${info.reqLevel ? ` · req ${info.reqLevel}` : ""}` : "", info.setName, row.replaces ? `replaces ${row.replaces}` : ""];
+    const inSet = (state.setSims || []).some((p) => !p.r.error && p.pieces.some((x) => x.info === info) && isUpgradePct(((p.r.dps - base) / base) * 100, A));
+    if (!isUpgradePct(row.pct, A) && !inSet) return finish(notUpgrade(row, info.warnings, A));
+    return finish(withAcq(row, acquisition(info, state.ctx, A), info.warnings, A));
   });
+  const consumeRows = (state.consumes || []).map(({ c, delta, error }, i) => {
+    const row = { key: `c:${c.id || i}`, type: "consumable", info: { id: c.id, name: c.name, icon: c.icon, quality: "Common" },
+      name: c.name || c.query, slot: c.kind || "Consumable", group: "Consumable", error,
+      whUrl: c.id ? `https://www.wowhead.com/forever/item=${c.id}` : null, tip: c.id ? { type: "item", id: c.id } : null };
+    if (error) return finish({ ...row, delta: null, pct: null });
+    row.delta = delta;
+    row.pct = (delta / base) * 100;
+    row.replaces = c.inSpec ? "" : (c.replaces || []).join(" + ");
+    row.sub = [c.inSpec ? "already in your link: valued by removing it" : "", row.replaces ? `replaces ${row.replaces}` : "", consumeUnit(c, A).label];
+    if (!isUpgradePct(row.pct, A)) return finish(notUpgrade(row, c.warnings, A));
+    return finish(withAcq(row, consumeAcq(c, state.ctx, A), c.warnings, A));
+  });
+  const enchantRows = (state.enchants || []).map(({ e, sl, delta, error }, i) => {
+    const spell = e.kind === "enchanting" && e.castSpell;
+    const row = { key: `e:${e.effect || i}:${sl?.slot ?? ""}`, type: "enchant", info: { id: e.itemId, name: e.name, icon: e.icon, quality: "Uncommon" },
+      name: e.name || e.query, slot: sl ? SLOT_NAMES[sl.slot] : e.slotName || "", group: "Enchant", error,
+      whUrl: spell ? `https://www.wowhead.com/forever/spell=${e.castSpell}` : e.itemId ? `https://www.wowhead.com/forever/item=${e.itemId}` : null,
+      tip: spell ? { type: "spell", id: e.castSpell } : e.itemId ? { type: "item", id: e.itemId } : null };
+    if (error) return finish({ ...row, delta: null, pct: null });
+    row.delta = delta;
+    row.pct = (delta / base) * 100;
+    row.replaces = sl.already ? "" : sl.currentName || "no enchant";
+    row.sub = [`on ${sl.item}`, sl.already ? "already has it (+0)" : `replaces ${row.replaces}`];
+    const warns = [...(e.warnings || [])];
+    if (e.reqProfession && !state.ctx.professions.includes(e.reqProfession)) warns.push(`Only usable with ${e.reqProfession}, which your character doesn't have`);
+    if (sl.already) return finish({ ...notUpgrade(row, warns, A), howToGet: "Already enchanted" });
+    if (!isUpgradePct(row.pct, A)) return finish(notUpgrade(row, warns, A));
+    return finish(withAcq(row, enchantAcq(e, state.ctx, A), warns, A));
+  });
+  state.rows = [...itemRows, ...consumeRows, ...enchantRows];
   buildSetRows(A);
   renderTable();
 }
 
+/** A row below the upgrade threshold: shown only with "Show what isn't an upgrade", never priced. */
+function notUpgrade(row, warnings, A) {
+  return { ...row, acq: null, where: "", howToGet: row.delta > 0 ? `Not an upgrade (under ${A.minUpgradePct}% DPS); not priced` : "Not an upgrade",
+    allSources: [], gold: null, goldText: "—", hours: null, effGold: null, value: null, warnings: [...(warnings || [])] };
+}
+
+function withAcq(row, acq, warnings, A) {
+  row.acq = acq;
+  row.where = acq.best?.where || "";
+  row.howToGet = acq.best?.text || "Unknown source";
+  row.allSources = acq.opts.map((o) => o.text);
+  row.gold = acq.best ? acq.best.gold : null;
+  row.goldText = row.gold == null ? "unknown" : row.gold === 0 ? "free" : fmtGold(row.gold);
+  row.hours = acq.best?.hours ?? null;
+  row.effGold = acq.effGold;
+  row.value = row.delta > 0 && row.effGold != null ? (row.delta / Math.max(row.effGold, 1)) * 100 : null;
+  row.warnings = [...(warnings || []), ...acq.warnings];
+  return row;
+}
+
+/** What one use of a consumable is: a quiver of arrows, or one potion / elixir / food / flask. */
+function consumeUnit(c, A) {
+  if (c.ammo) return { qty: A.arrowsQty, label: `priced per ${A.arrowsQty.toLocaleString()} arrows (a full quiver)` };
+  return { qty: 1, label: "priced per use" };
+}
+
+const tipFor = (mats, A) => Math.round(Math.min(A.tipMaxGold * 1e4, Math.max(A.tipMinGold * 1e4, mats * A.tipPct / 100)));
+
+/** Cheapest of: buy on the AH, have it crafted (materials + tip), or buy from a vendor — for qty units. */
+function buyOptions(id, qty, ctx, A, what, { craftedBy = null, vendor = true } = {}) {
+  const opts = [];
+  const p = ctx.prices.get(id);
+  const many = qty > 1 ? `${qty.toLocaleString()} × ` : "";
+  if (p?.buy) opts.push({ kind: "ah", where: "Auction house", gold: p.buy * qty, hours: A.buyHours,
+    text: `Buy on the AH: ${many}${fmtGold(p.buy)} (${p.quantity ?? "?"} listed)` });
+  const r = ctx.recipes[id];
+  if (r) {
+    const c = craftCost(r, ctx.prices, A);
+    const mats = c.mats * qty, tip = tipFor(mats, A);
+    opts.push({ kind: "craft", where: "Crafted", gold: mats + tip, hours: A.buyHours,
+      text: `Crafted (${r.profession}): materials ${fmtGold(mats)} + tip ${fmtGold(tip)}${c.complete ? "" : " — some materials unpriced"}`,
+      detail: c.lines.map((g) => `${+(g.qty * qty / (r.made || 1)).toFixed(2)} × ${g.name} @ ${fmtGold(g.unit)}${g.vendor ? " (vendor)" : ""}`) });
+  }
+  if (craftedBy && !r) opts.push({ kind: "craft", where: "Crafted", gold: null, hours: A.buyHours, text: `Crafted (${craftedBy}) — no recipe price data` });
+  const v = vendor ? ctx.vendor.get(id) : null;
+  if (v) opts.push({ kind: "vendor", where: "Vendor", gold: v * qty, hours: A.buyHours + 0.3, text: `Vendor price: ${many}${fmtGold(v)}`,
+    detail: ["Not on the AH; this is the game's vendor price for it, so check that a vendor actually sells it"] });
+  if (!opts.length) opts.push({ kind: "unknown", where: "", gold: null, hours: A.buyHours, text: `${what}: no AH listing, recipe or vendor price found` });
+  return opts;
+}
+
+function pickBest(opts, warnings, A) {
+  opts.sort((a, b) => effOf(a, A) - effOf(b, A));
+  const best = opts[0] || null;
+  const effGold = best && Number.isFinite(effOf(best, A)) ? effOf(best, A) : null;
+  return { opts, best, effGold, warnings };
+}
+
+function consumeAcq(c, ctx, A) {
+  return pickBest(buyOptions(c.id, consumeUnit(c, A).qty, ctx, A, c.name), [], A);
+}
+
+function enchantAcq(e, ctx, A) {
+  if (e.kind === "item") {
+    const opts = buyOptions(e.itemId, 1, ctx, A, e.name, { craftedBy: ctx.recipes[e.itemId] || ctx.enchantMats?.get(e.craftSpell)?.length ? null : e.craftedBy, vendor: e.vendor })
+      .filter((o) => o.kind !== "unknown");
+    const mats = ctx.enchantMats?.get(e.craftSpell);
+    if (!ctx.recipes[e.itemId] && mats?.length) opts.push(matsOption(mats, ctx, A, `Crafted (${e.craftedBy})`, "Crafted"));
+    if (!opts.length) opts.push({ kind: "unknown", where: "", gold: null, hours: A.buyHours, text: `${e.name}: no AH listing, recipe or vendor price found` });
+    return pickBest(opts, [], A);
+  }
+  const mats = ctx.enchantMats?.get(e.castSpell);
+  if (!mats?.length) {
+    return pickBest([{ kind: "enchant", where: "Enchanter", gold: null, hours: A.buyHours, text: "Enchanter: materials unknown (Wowhead tooltip unavailable)" }], [], A);
+  }
+  return pickBest([matsOption(mats, ctx, A, "Enchanter", "Enchanter")], [], A);
+}
+
+/** Materials (from a Wowhead recipe tooltip) at AH prices, plus the crafter tip. */
+function matsOption(mats, ctx, A, label, where) {
+  let total = 0, complete = true;
+  const lines = mats.map((g) => {
+    const unit = ctx.prices.get(g.id)?.buy || ctx.vendor.get(g.id) || null;
+    if (!unit) complete = false;
+    total += (unit || 0) * g.qty;
+    return `${g.qty} × ${g.name} @ ${fmtGold(unit)}`;
+  });
+  const tip = tipFor(total, A);
+  return { kind: "craft", where, gold: total + tip, hours: A.buyHours, detail: lines,
+    text: `${label}: materials ${fmtGold(total)} + tip ${fmtGold(tip)}${complete ? "" : " — some materials unpriced"}` };
+}
+
 function buildSetRows(A) {
-  const byKey = new Map(state.rows.map((r) => [r.info?.id, r]));
+  const byKey = new Map(state.rows.filter((r) => r.type === "item").map((r) => [r.info?.id, r]));
   const base = state.baseline.dps;
   state.setRows = (state.setSims || []).filter((s) => !s.r.error).map((s) => {
     const rows = s.pieces.map((c) => byKey.get(c.info.id)).filter(Boolean);
@@ -500,7 +709,7 @@ function buildSetRows(A) {
     }
     const effGold = gold / 1e4 + hours * A.goldPerHour;
     return {
-      key: `set:${s.set}:${s.k}`, set: s.set, k: s.k, have: s.have, names: rows.map((r) => r.name), together, singles,
+      key: `set:${s.set}:${s.k}`, ids: s.pieces.map((c) => c.info.id), set: s.set, k: s.k, have: s.have, names: rows.map((r) => r.name), together, singles,
       bonus: together - singles, gold, hours, effGold, value: together > 0 ? (together / Math.max(effGold, 1)) * 100 : null,
     };
   });
@@ -528,7 +737,8 @@ const METRICS = {
 function visibleRows() {
   const showAll = $("show-all").checked;
   const slot = $("slot-filter").value;
-  return state.rows.filter((r) => (showAll || (r.delta != null && r.delta > 0.05)) && (!slot || r.group === slot));
+  const A = settings();
+  return state.rows.filter((r) => (showAll || isUpgrade(r, A)) && (!slot || r.group === slot));
 }
 
 function renderTable() {
@@ -548,11 +758,11 @@ function renderTable() {
     th.classList.toggle("asc", th.dataset.sort === key && dir === 1);
   }
   const b = state.baseline;
-  $("baseline").textContent = `Current DPS ${b.dps.toFixed(1)} (± ${(b.stdev / Math.sqrt(b.iterations)).toFixed(1)} at ${b.iterations.toLocaleString()} iterations) · ${state.rows.filter((r) => r.delta > 0.05).length} upgrades of ${state.rows.length} items`;
+  $("baseline").textContent = `Current DPS ${b.dps.toFixed(1)} (± ${(b.stdev / Math.sqrt(b.iterations)).toFixed(1)} at ${b.iterations.toLocaleString()} iterations) · ${state.rows.filter((r) => isUpgrade(r)).length} upgrades (≥ ${settings().minUpgradePct}%) of ${state.rows.length} rows`;
   renderWeights();
   const tbody = document.querySelector("#results tbody");
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="10" class="muted wide">No upgrades${$("slot-filter").value ? " in this slot" : ""}. Tick "Show items that aren't upgrades" to see everything.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" class="muted wide">No upgrades${$("slot-filter").value ? " in this slot" : ""}. Tick "Show what isn't an upgrade" to see everything.</td></tr>`;
   } else {
     tbody.innerHTML = rows.map(rowHtml).join("");
   }
@@ -563,12 +773,21 @@ function renderTable() {
 function rowHtml(r) {
   const i = r.info;
   const warns = (r.warnings || []).map((w) => `<span class="sub warn">⚠️ ${esc(w)}</span>`).join("");
+  const sub = (r.sub || []).filter(Boolean).join(" · ");
+  const kindTag = r.type === "item" ? "" : `<span class="kind-tag">${r.type === "enchant" ? "Enchant" : "Consumable"}</span>`;
   const itemCell = `<div class="item-cell">${i.icon ? `<img src="${iconUrl(i.icon)}" alt="" loading="lazy">` : ""}<div>
-    ${r.warnings?.length ? `<span title="${esc(r.warnings.join("; "))}">⚠️ </span>` : ""}${i.id ? `<button type="button" class="item-name q-${esc(i.quality)}" data-id="${i.id}" data-suffix="${i.suffix || ""}" aria-expanded="false">${esc(r.name)}</button><a class="wh-link" href="${itemUrl(i)}" target="_blank" rel="noopener" aria-label="Open ${esc(r.name)} on Wowhead" title="Open on Wowhead">↗</a>` : `<strong>${esc(r.name)}</strong>`}
-    ${i.ilvl ? `<span class="sub">ilvl ${i.ilvl}${i.reqLevel ? ` · req ${i.reqLevel}` : ""}${i.setName ? ` · ${esc(i.setName)}` : ""}${r.replaces ? ` · replaces ${esc(r.replaces)}` : ""}</span>` : ""}
+    ${r.warnings?.length ? `<span title="${esc(r.warnings.join("; "))}">⚠️ </span>` : ""}${r.tip ? `<button type="button" class="item-name q-${esc(i.quality)}" data-type="${r.tip.type}" data-id="${r.tip.id}" data-suffix="${r.tip.suffix || ""}" aria-expanded="false">${esc(r.name)}</button><a class="wh-link" href="${r.whUrl}" target="_blank" rel="noopener" aria-label="Open ${esc(r.name)} on Wowhead" title="Open on Wowhead">↗</a>` : `<strong>${esc(r.name)}</strong>`}${kindTag}
+    ${sub ? `<span class="sub">${esc(sub)}</span>` : ""}
     ${warns}${r.reason ? `<span class="sub">💡 ${esc(r.reason)}</span>` : ""}</div></div>`;
   if (r.error) {
     return `<tr class="not-upgrade"><td class="rk"></td><td class="item">${itemCell}</td><td data-label="Slot">${esc(r.slot)}</td><td colspan="7" class="muted wide">${esc(r.error)}</td></tr>`;
+  }
+  if (!r.acq) {
+    return `<tr class="not-upgrade">
+    <td class="rk"></td><td class="item">${itemCell}</td><td data-label="Slot">${esc(r.slot)}</td>
+    <td data-label="+DPS" class="num ${r.delta > 0 ? "pos" : "neg"}">${r.delta > 0 ? "+" : ""}${r.delta.toFixed(1)}</td>
+    <td data-label="+%" class="num">${r.pct > 0 ? "+" : ""}${r.pct.toFixed(2)}%</td>
+    <td class="src muted" data-label="Where to get it" colspan="5">${esc(r.howToGet)}</td></tr>`;
   }
   const best = r.acq.best;
   const others = r.acq.opts.slice(1);
@@ -577,7 +796,7 @@ function rowHtml(r) {
   const src = `${esc(r.howToGet)}${badge}${detail.length || others.length ? `<details><summary>details</summary><ul>
     ${detail.map((d) => `<li>${esc(d)}</li>`).join("")}${others.map((o) => `<li>Also: ${esc(o.text)}${o.gold != null ? ` (${o.gold === 0 ? "free" : fmtGold(o.gold)}, ${fmtHours(o.hours)})` : ""}</li>`).join("")}</ul></details>` : ""}`;
   const time = best?.weeks ? `${best.weeks} wk` : best?.days > 1 ? `${fmtHours(r.hours)} · ${best.days} d` : fmtHours(r.hours);
-  return `<tr class="${r.delta > 0.05 ? "" : "not-upgrade"}">
+  return `<tr class="${isUpgrade(r) ? "" : "not-upgrade"}">
     <td class="rk">${r.rank ? `<span class="rank">${r.rank}</span>` : ""}</td>
     <td class="item">${itemCell}</td>
     <td data-label="Slot">${esc(r.slot)}</td>
@@ -593,7 +812,8 @@ function rowHtml(r) {
 function renderChart(rows) {
   const key = METRICS[state.sort.key] ? state.sort.key : "delta";
   const m = METRICS[key];
-  const data = rows.filter((r) => r[key] != null && Number.isFinite(r[key]) && (m.higher ? r[key] > 0 : r.delta > 0.05))
+  const A = settings();
+  const data = rows.filter((r) => r[key] != null && Number.isFinite(r[key]) && isUpgrade(r, A) && (!m.higher || r[key] > 0))
     .sort((a, b) => (m.higher ? b[key] - a[key] : a[key] - b[key])).slice(0, 10);
   const fig = $("chart");
   fig.hidden = !data.length;
@@ -693,10 +913,11 @@ function sanitizeTooltip(html) {
   return doc.body.firstChild.innerHTML;
 }
 
-function fetchTooltip(id, suffix) {
-  const key = `${id}:${suffix || ""}`;
+function fetchTooltip(type, id, suffix) {
+  type = type === "spell" ? "spell" : "item";
+  const key = `${type}:${id}:${suffix || ""}`;
   if (!tooltipCache.has(key)) {
-    const url = `https://nether.wowhead.com/forever/tooltip/item/${id}${suffix ? `?rand=${suffix}` : ""}`;
+    const url = `https://nether.wowhead.com/forever/tooltip/${type}/${id}${suffix ? `?rand=${suffix}` : ""}`;
     tooltipCache.set(key, fetch(url).then((r) => {
       if (!r.ok) throw new Error(`Wowhead returned ${r.status}`);
       return r.json();
@@ -717,7 +938,7 @@ async function toggleTooltip(btn) {
   cell.appendChild(tip);
   btn.setAttribute("aria-expanded", "true");
   try {
-    tip.innerHTML = await fetchTooltip(btn.dataset.id, btn.dataset.suffix);
+    tip.innerHTML = await fetchTooltip(btn.dataset.type, btn.dataset.id, btn.dataset.suffix);
   } catch (e) {
     tip.innerHTML = `<span class="err">Couldn't load the Wowhead tooltip (${esc(e.message)}).</span>`;
   }
@@ -730,7 +951,7 @@ async function ask() {
   if (!key) { out.innerHTML = `<p class="error">Enter your Anthropic API key.</p>`; return; }
   store.set("api-key", $("remember-key").checked ? key : null);
   const mode = document.querySelector('input[name="llm-mode"]:checked').value;
-  const rows = state.rows.filter((r) => r.delta > 0.05);
+  const rows = state.rows.filter((r) => isUpgrade(r));
   if (!rows.length) { out.innerHTML = `<p class="muted">No upgrades to rank.</p>`; return; }
   $("ask").disabled = true;
   out.innerHTML = `<p class="muted">Claude is ${mode === "plan" ? "planning a route through" : "ranking"} ${rows.length} upgrades…</p>`;
@@ -817,6 +1038,10 @@ async function init() {
   $("market").addEventListener("change", refreshHouses);
   $("house").addEventListener("change", () => store.set(`house:${$("market").value}`, $("house").value));
   $("example-items").addEventListener("click", () => { $("items").value = EXAMPLE_ITEMS; store.set("items", EXAMPLE_ITEMS); });
+  $("example-extras").addEventListener("click", () => {
+    $("consumes").value = EXAMPLE_CONSUMES; store.set("consumes", EXAMPLE_CONSUMES);
+    $("enchants").value = EXAMPLE_ENCHANTS; store.set("enchants", EXAMPLE_ENCHANTS);
+  });
   $("show-all").addEventListener("change", renderTable);
   $("slot-filter").addEventListener("change", renderTable);
   document.querySelector("#results tbody").addEventListener("click", (e) => {

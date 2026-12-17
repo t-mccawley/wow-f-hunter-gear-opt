@@ -62,6 +62,10 @@ wowsims simulator (relative to current gear) and the cheapest way to get it with
   the pieces they award, so chasing pieces from the same part together is cheaper than the per-row totals suggest)
 - Tarnished Undermine Reals items: Reals are a shared currency from dungeon bosses (once per boss per day)
 - crafted items: materials + crafter tip; AH items: current price
+- type "consumable" rows (elixirs, potions, food, arrows): the DPS a consumable adds (or, if already used, what dropping
+  it loses); goldCost is per use (arrows per full quiver), a recurring cost rather than a one-time purchase
+- type "enchant" rows: enchanting the item worn in that slot; cost = materials + crafter tip (or the scope/kit item). An
+  enchant on a slot you are about to replace is wasted unless it is re-applied to the new item
 "Item sets" rows sim several pieces of one set together; a large "bonus" means the set bonus is worth chasing as a
 package even if single pieces look weak. Items in the same slot compete: once the best one in a slot is obtained,
 lesser items for that slot stop mattering (rings and trinkets have two slots). Prefer cheap, quick wins first;
@@ -72,7 +76,7 @@ function payloadFor({ character, rows, sets, settings, market }) {
   return {
     character, market, settings,
     upgrades: rows.map((r) => ({
-      key: r.key, item: r.name, slot: r.slot, set: r.info.setName || undefined, replaces: r.replaces,
+      key: r.key, type: r.type, item: r.name, slot: r.slot, note: r.sub?.filter(Boolean).join("; ") || undefined, set: r.info.setName || undefined, replaces: r.replaces,
       dpsGain: +r.delta.toFixed(1), dpsGainPct: +r.pct.toFixed(2), howToGet: r.howToGet, where: r.where,
       details: r.acq?.best?.detail, otherSources: r.allSources.slice(1),
       goldCost: r.goldText, hours: r.hours == null ? null : +r.hours.toFixed(1),
