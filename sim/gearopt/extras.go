@@ -378,7 +378,11 @@ type EnchantInfo struct {
 	ItemID int32 `json:"itemId,omitempty"`
 	// CastSpell is the spell that applies it: for an Enchanting enchant, the spell whose reagents it costs.
 	CastSpell int32 `json:"castSpell,omitempty"`
-	// Kind: "enchanting" (an Enchanting spell: pay for its materials and a tip) or "item" (buy or craft the item).
+	// Kind: "enchanting" (an Enchanting spell: pay for its materials and a tip), "quest" (a quest reward such as an
+	// Arcanum from a Libram quest) or "item" (buy or craft the item).
+	QuestID   int32  `json:"questId,omitempty"`
+	QuestName string `json:"questName,omitempty"`
+	QuestZone string `json:"questZone,omitempty"`
 	Kind     string        `json:"kind,omitempty"`
 	SlotName string        `json:"slotName,omitempty"`
 	Slots    []EnchantSlot `json:"slots,omitempty"`
@@ -391,7 +395,30 @@ type EnchantInfo struct {
 	Error    string        `json:"error,omitempty"`
 }
 
-var reSpell = regexp.MustCompile(`spell[=/](\d+)`)
+var (
+	reSpell    = regexp.MustCompile(`spell[=/](\d+)`)
+	reSlotSpec = regexp.MustCompile(`\s*\(([^)]+)\)\s*$`)
+)
+
+// slotWords maps what a user may write in "(Head)" to the slots it means.
+var slotWords = map[string][]proto.ItemSlot{
+	"head": {proto.ItemSlot_ItemSlotHead}, "helm": {proto.ItemSlot_ItemSlotHead},
+	"neck": {proto.ItemSlot_ItemSlotNeck}, "necklace": {proto.ItemSlot_ItemSlotNeck},
+	"shoulder": {proto.ItemSlot_ItemSlotShoulder}, "shoulders": {proto.ItemSlot_ItemSlotShoulder},
+	"back": {proto.ItemSlot_ItemSlotBack}, "cloak": {proto.ItemSlot_ItemSlotBack},
+	"chest": {proto.ItemSlot_ItemSlotChest},
+	"wrist": {proto.ItemSlot_ItemSlotWrist}, "wrists": {proto.ItemSlot_ItemSlotWrist}, "bracer": {proto.ItemSlot_ItemSlotWrist}, "bracers": {proto.ItemSlot_ItemSlotWrist},
+	"hands": {proto.ItemSlot_ItemSlotHands}, "hand": {proto.ItemSlot_ItemSlotHands}, "gloves": {proto.ItemSlot_ItemSlotHands},
+	"waist": {proto.ItemSlot_ItemSlotWaist}, "belt": {proto.ItemSlot_ItemSlotWaist},
+	"legs": {proto.ItemSlot_ItemSlotLegs}, "leg": {proto.ItemSlot_ItemSlotLegs}, "pants": {proto.ItemSlot_ItemSlotLegs},
+	"feet": {proto.ItemSlot_ItemSlotFeet}, "boots": {proto.ItemSlot_ItemSlotFeet},
+	"ring": {proto.ItemSlot_ItemSlotFinger1, proto.ItemSlot_ItemSlotFinger2}, "finger": {proto.ItemSlot_ItemSlotFinger1, proto.ItemSlot_ItemSlotFinger2},
+	"ring 1": {proto.ItemSlot_ItemSlotFinger1}, "ring 2": {proto.ItemSlot_ItemSlotFinger2},
+	"main hand": {proto.ItemSlot_ItemSlotMainHand}, "mainhand": {proto.ItemSlot_ItemSlotMainHand}, "mh": {proto.ItemSlot_ItemSlotMainHand},
+	"off hand": {proto.ItemSlot_ItemSlotOffHand}, "offhand": {proto.ItemSlot_ItemSlotOffHand}, "oh": {proto.ItemSlot_ItemSlotOffHand},
+	"weapon": {proto.ItemSlot_ItemSlotMainHand, proto.ItemSlot_ItemSlotOffHand},
+	"ranged": {proto.ItemSlot_ItemSlotRanged}, "bow": {proto.ItemSlot_ItemSlotRanged}, "gun": {proto.ItemSlot_ItemSlotRanged},
+}
 
 // enchantSlots lists the slots enchant e can go on.
 func enchantSlots(e *proto.UIEnchant) []proto.ItemSlot {
@@ -507,7 +534,19 @@ func APIResolveEnchants(settingsJSON []byte, queries []string) ([]EnchantInfo, e
 		if q == "" || strings.HasPrefix(q, "#") {
 			continue
 		}
-		matches := d.matchEnchants(q)
+		// "Arcanum of Rapidity (Head)": only that slot.
+		var only []proto.ItemSlot
+		name := q
+		if m := reSlotSpec.FindStringSubmatch(q); m != nil {
+			w := strings.ToLower(strings.TrimSpace(m[1]))
+			if slots, ok := slotWords[w]; ok {
+				only, name = slots, strings.TrimSpace(q[:len(q)-len(m[0])])
+			} else {
+				out = append(out, EnchantInfo{Query: q, Error: fmt.Sprintf("%q isn't a slot (try Head, Legs, Chest, Wrist, Hands, Feet, Back, Main Hand, Off Hand or Ranged)", m[1])})
+				continue
+			}
+		}
+		matches := d.matchEnchants(name)
 		if len(matches) == 0 {
 			out = append(out, EnchantInfo{Query: q, Error: "no enchant by that name in the wowsims database"})
 			continue
@@ -528,6 +567,8 @@ func APIResolveEnchants(settingsJSON []byte, queries []string) ([]EnchantInfo, e
 			} else {
 				for _, src := range e.Sources {
 					switch x := src.Source.(type) {
+					case *proto.UIItemSource_Quest:
+						info.Kind, info.QuestID, info.QuestName, info.QuestZone = "quest", x.Quest.Id, x.Quest.Name, d.zoneName(x.Quest.ZoneId)
 					case *proto.UIItemSource_Crafted:
 						if x.Crafted.Profession != proto.Profession_Enchanting {
 							info.CraftedBy = trimEnum(x.Crafted.Profession.String(), "Profession")
@@ -545,6 +586,9 @@ func APIResolveEnchants(settingsJSON []byte, queries []string) ([]EnchantInfo, e
 				info.Warnings = append(info.Warnings, "not usable by Hunters")
 			}
 			for _, slot := range enchantSlots(e) {
+				if len(only) > 0 && !containsSlot(only, slot) {
+					continue
+				}
 				if int(slot) >= len(eq) || eq[slot] == nil || eq[slot].Id == 0 {
 					continue
 				}
@@ -566,9 +610,42 @@ func APIResolveEnchants(settingsJSON []byte, queries []string) ([]EnchantInfo, e
 			}
 			if len(info.Slots) == 0 {
 				info.Error = "nothing equipped that it can go on"
+				if len(only) > 0 {
+					fits := false
+					for _, sl := range enchantSlots(e) {
+						fits = fits || containsSlot(only, sl)
+					}
+					if !fits {
+						info.Error = fmt.Sprintf("it doesn't go in that slot (it goes on %s)", slotList(enchantSlots(e)))
+					} else {
+						info.Error = "nothing equipped in that slot"
+					}
+				}
 			}
 			out = append(out, info)
 		}
 	}
 	return out, nil
+}
+
+func containsSlot(slots []proto.ItemSlot, s proto.ItemSlot) bool {
+	for _, x := range slots {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+var slotLabels = []string{"Head", "Neck", "Shoulder", "Back", "Chest", "Wrist", "Hands", "Waist", "Legs", "Feet",
+	"Ring 1", "Ring 2", "Trinket 1", "Trinket 2", "Main Hand", "Off Hand", "Ranged"}
+
+func slotList(slots []proto.ItemSlot) string {
+	var names []string
+	for _, s := range slots {
+		if int(s) < len(slotLabels) {
+			names = append(names, slotLabels[s])
+		}
+	}
+	return strings.Join(names, " or ")
 }

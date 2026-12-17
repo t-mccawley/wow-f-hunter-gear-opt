@@ -42,7 +42,7 @@ python3 scripts/ah_prices.py price --json 12360                 # machine-readab
 python3 scripts/ah_prices.py craft 15063 15062
 ```
 
-Cost = Σ(reagent qty × reagent buy price, or vendor price for vendor reagents) ÷ items per craft **+ a crafter tip**. The tip is **always included**: 10% of the materials, at least 1g, at most 50g (`TIP_PCT`, `TIP_MIN`, `TIP_MAX` in the script; the website lets the user change it). If a reagent has no price, say so ("some reagents unpriced") instead of treating it as free.
+Cost = Σ(reagent qty × reagent buy price, or vendor price for vendor reagents) ÷ items per craft **+ a crafter tip**. The tip is **always included**: 10% of the materials, at least 10s, at most 50g (`TIP_PCT`, `TIP_MIN`, `TIP_MAX` in the script; the website lets the user change it). If a reagent has no price, say so ("some reagents unpriced") instead of treating it as free.
 
 When an item is both craftable and listed on the AH, report both and use the cheaper as its gold cost.
 

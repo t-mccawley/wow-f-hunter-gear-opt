@@ -186,5 +186,92 @@
       "gold": 75.56,
       "note": "Don Julio's Band — Frostwolf Clan / Stormpike Guard quartermaster at Exalted"
     }
+  },
+  "enchantQuests": {
+    "_about": "Libram quests (Lorekeeper Lydros, Dire Maul) that award an Arcanum head/leg enchant, keyed by the Arcanum's item id. Requirements from Wowhead's WoW Forever quest tooltips (nether.wowhead.com/forever/tooltip/quest/7483, 7484, 7485; retrieved 2026-12-17). Blood of Heroes is Bind on Pickup, gathered from world objects in the Plaguelands (https://warcraft.wiki.gg/wiki/Blood_of_Heroes), so it has no AH price; its gathering is part of the quest's time. Materials with an id are priced on the AH.",
+    "18329": {
+      "quest": "Libram of Rapidity",
+      "questId": 7483,
+      "npc": "Lorekeeper Lydros",
+      "zone": "Dire Maul",
+      "materials": [
+        {
+          "id": 18332,
+          "name": "Libram of Rapidity",
+          "qty": 1
+        },
+        {
+          "id": 18335,
+          "name": "Pristine Black Diamond",
+          "qty": 1
+        },
+        {
+          "id": 14344,
+          "name": "Large Brilliant Shard",
+          "qty": 2
+        },
+        {
+          "name": "Blood of Heroes",
+          "qty": 2,
+          "note": "Bind on Pickup: gathered in the Plaguelands"
+        }
+      ]
+    },
+    "18330": {
+      "quest": "Libram of Focus",
+      "questId": 7484,
+      "npc": "Lorekeeper Lydros",
+      "zone": "Dire Maul",
+      "materials": [
+        {
+          "id": 18333,
+          "name": "Libram of Focus",
+          "qty": 1
+        },
+        {
+          "id": 18335,
+          "name": "Pristine Black Diamond",
+          "qty": 1
+        },
+        {
+          "id": 14344,
+          "name": "Large Brilliant Shard",
+          "qty": 4
+        },
+        {
+          "id": 12753,
+          "name": "Skin of Shadow",
+          "qty": 2
+        }
+      ]
+    },
+    "18331": {
+      "quest": "Libram of Protection",
+      "questId": 7485,
+      "npc": "Lorekeeper Lydros",
+      "zone": "Dire Maul",
+      "materials": [
+        {
+          "id": 18334,
+          "name": "Libram of Protection",
+          "qty": 1
+        },
+        {
+          "id": 18335,
+          "name": "Pristine Black Diamond",
+          "qty": 1
+        },
+        {
+          "id": 14344,
+          "name": "Large Brilliant Shard",
+          "qty": 2
+        },
+        {
+          "id": 12735,
+          "name": "Frayed Abomination Stitching",
+          "qty": 1
+        }
+      ]
+    }
   }
 }

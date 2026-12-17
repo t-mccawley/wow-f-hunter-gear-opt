@@ -48,8 +48,8 @@ DEFAULT_MARKET = "us-normal-horde"
 PROFESSIONS = {164: "Blacksmithing", 165: "Leatherworking", 197: "Tailoring", 202: "Engineering",
                171: "Alchemy", 333: "Enchanting", 185: "Cooking", 129: "First Aid"}
 
-# Default crafter tip: 10% of the materials, at least 1g, at most 50g. Always added to crafted items.
-TIP_PCT, TIP_MIN, TIP_MAX = 0.10, 10_000, 500_000
+# Default crafter tip: 10% of the materials, at least 10s, at most 50g. Always added to crafted items.
+TIP_PCT, TIP_MIN, TIP_MAX = 0.10, 1_000, 500_000
 
 _last_call = 0.0
 

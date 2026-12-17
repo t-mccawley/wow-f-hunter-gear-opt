@@ -43,7 +43,8 @@
         <textarea id="consumes" rows="3" spellcheck="false" placeholder="Greater Mageblood Elixir, Major Mana Potion, Elixir of the Mongoose, Thorium Headed Arrow"></textarea>
 
         <label for="enchants">Enchants <small>(optional)</small>: names like <code>Enchant Boots - Greater Agility</code>, just
-          <code>Greater Agility</code> (every slot it exists for), a scope name, or a Wowhead link. Each is simmed on the item you
+          <code>Greater Agility</code> (every slot it exists for), a scope or Arcanum name, or a Wowhead link. Add the slot in brackets for enchants that fit several, e.g.
+          <code>Arcanum of Rapidity (Head)</code>. Each is simmed on the item you
           wear in that slot; a slot that already has it counts as +0.</label>
         <textarea id="enchants" rows="3" spellcheck="false" placeholder="Enchant Gloves - Superior Agility, Enchant Bracer - Greater Agility, Biznicks 247x128 Accurascope"></textarea>
         <button type="button" class="link-btn" id="example-extras">Use example consumables &amp; enchants</button>
@@ -83,11 +84,14 @@
           <div class="grid">
             <div><label for="min-upgrade">Smallest upgrade to count (% DPS)</label><input id="min-upgrade" type="number" min="0" step="0.1" value="0.5"></div>
             <div><label for="arrows-qty">Arrows priced per purchase <small>(a full quiver)</small></label><input id="arrows-qty" type="number" min="200" step="200" value="3200"></div>
+            <div><label for="libram-hours">Hours per Libram quest <small>(Arcanum enchants)</small></label><input id="libram-hours" type="number" min="0" step="0.5" value="2"></div>
           </div>
           <p class="muted small">Anything that gains less than this is not an upgrade: it is listed only with "Show what isn't an
             upgrade" and no prices or crafting costs are looked up for it. Consumables are priced per use (one potion, elixir, food
             or flask); enchants cost their materials plus the crafter tip below (or the item, for scopes and kits). Neither counts any time: their
-            total cost is just the gold.</p>
+            total cost is just the gold. The exception is an Arcanum (head/leg enchant from a Dire Maul Libram quest): its AH
+            materials plus the hours above at your gold per hour, since some materials can't be bought. Add a slot in brackets
+            to pick one, e.g. <code>Arcanum of Rapidity (Head)</code>.</p>
 
           <h3>Dungeon drops</h3>
           <p class="muted small">Drop chances come from Wowhead (<code>wowhead-item-data</code> skill) where known; otherwise the assumed chances below are used and the row says "assumed".</p>
@@ -151,7 +155,7 @@
           <h3>Crafter tip</h3>
           <div class="grid">
             <div><label for="tip-pct">Tip (% of materials)</label><input id="tip-pct" type="number" min="0" step="1" value="10"></div>
-            <div><label for="tip-min">Minimum tip (gold)</label><input id="tip-min" type="number" min="0" step="0.5" value="1"></div>
+            <div><label for="tip-min">Minimum tip (gold; 0.1 = 10s)</label><input id="tip-min" type="number" min="0" step="0.05" value="0.1"></div>
             <div><label for="tip-max">Maximum tip (gold)</label><input id="tip-max" type="number" min="0" step="1" value="50"></div>
           </div>
           <label class="check"><input id="keep-enchants" type="checkbox" checked> Move the current slot's enchant onto the upgrade</label>

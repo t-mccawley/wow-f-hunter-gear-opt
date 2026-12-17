@@ -31,7 +31,7 @@ const store = {
   get(k) { try { return localStorage.getItem(`hgp:${k}`); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem(`hgp:${k}`) : localStorage.setItem(`hgp:${k}`, v); } catch { /* private mode */ } },
 };
-const PERSIST = ["link", "items", "consumes", "enchants", "min-upgrade", "arrows-qty", "market", "iters", "gph", "confidence", "tip-pct", "tip-min", "tip-max", "dungeon-hours", "ten-hours",
+const PERSIST = ["link", "items", "consumes", "enchants", "min-upgrade", "arrows-qty", "libram-hours", "market", "iters", "gph", "confidence", "tip-pct", "tip-min", "tip-max", "dungeon-hours", "ten-hours",
   "dungeon-drop", "trash-drop", "comp-5", "comp-10", "comp-5r", "comp-10r", "reals-have", "reals-rate", "reals-day",
   "t05-done", "ad-hours", "av-standing", "av-progress", "av-rep", "av-minutes", "bg-hours", "raid-hours", "raid-drop", "quest-hours", "rep-hours", "pvp-hours", "world-hours", "buy-hours"];
 const PERSIST_CHECKS = ["ad-honored", "keep-enchants", "av-quests"];
@@ -74,6 +74,7 @@ const slotGroup = (info) => SLOT_GROUP[info.slotName] || info.slotName || "";
 function settings() {
   return {
     minUpgradePct: Math.max(0, Number($("min-upgrade").value || 0.5)), arrowsQty: num("arrows-qty") || 3200,
+    libramHours: $("libram-hours").value === "" ? 2 : num("libram-hours"),
     goldPerHour: num("gph"), tipPct: num("tip-pct"), tipMinGold: num("tip-min"), tipMaxGold: num("tip-max"),
     dungeonRunHours: num("dungeon-hours"), tenManRunHours: num("ten-hours"),
     confidencePct: Math.min(99.9, Math.max(1, num("confidence") || 90)),
@@ -430,7 +431,7 @@ async function run() {
     const upBaseIds = baseIds.filter((b) => itemIds.some((id) => data.forever.tier05?.upgrades?.[String(id)]?.from === b));
     const upConsumes = state.consumes.filter((x) => x.delta != null && isUpgradePct((x.delta / base.dps) * 100, A));
     const upEnchants = state.enchants.filter((x) => x.delta != null && isUpgradePct((x.delta / base.dps) * 100, A));
-    const enchantItemIds = upEnchants.filter((x) => x.e.kind === "item" && x.e.itemId).map((x) => x.e.itemId);
+    const enchantItemIds = upEnchants.filter((x) => (x.e.kind === "item" || x.e.kind === "quest") && x.e.itemId).map((x) => x.e.itemId);
     setProgress(1, "Looking up enchant materials…");
     const enchantMats = new Map();
     for (const x of upEnchants.filter((x) => x.e.kind === "enchanting" && x.e.castSpell)) {
@@ -440,7 +441,9 @@ async function run() {
     for (const x of upEnchants.filter((x) => x.e.kind === "item" && x.e.craftSpell && !data.recipes[x.e.itemId])) {
       enchantMats.set(x.e.craftSpell, await enchantReagents(x.e.craftSpell).catch(() => null));
     }
-    const ownIds = [...itemIds, ...upBaseIds, ...upConsumes.map((x) => x.c.id), ...enchantItemIds];
+    const questMatIds = upEnchants.filter((x) => x.e.kind === "quest")
+      .flatMap((x) => (data.forever.enchantQuests?.[String(x.e.itemId)]?.materials || []).map((g) => g.id).filter(Boolean));
+    const ownIds = [...itemIds, ...upBaseIds, ...upConsumes.map((x) => x.c.id), ...enchantItemIds, ...questMatIds];
     const reagentIds = [
       ...ownIds.flatMap((id) => (data.recipes[id]?.reagents || []).filter((g) => !g.vendor).map((g) => g.id)),
       ...[...enchantMats.values()].flatMap((m) => (m || []).map((g) => g.id)),
@@ -568,7 +571,7 @@ function buildRows() {
   const enchantRows = (state.enchants || []).map(({ e, sl, delta, error }, i) => {
     const spell = e.kind === "enchanting" && e.castSpell;
     const row = { key: `e:${e.effect || i}:${sl?.slot ?? ""}`, type: "enchant", info: { id: e.itemId, name: e.name, icon: e.icon, quality: "Uncommon" },
-      name: e.name || e.query, slot: sl ? SLOT_NAMES[sl.slot] : e.slotName || "", group: "Enchant", error,
+      name: error ? e.query : e.name || e.query, slot: sl ? SLOT_NAMES[sl.slot] : error ? "" : e.slotName || "", group: "Enchant", error,
       whUrl: spell ? `https://www.wowhead.com/forever/spell=${e.castSpell}` : e.itemId ? `https://www.wowhead.com/forever/item=${e.itemId}` : null,
       tip: spell ? { type: "spell", id: e.castSpell } : e.itemId ? { type: "item", id: e.itemId } : null };
     if (error) return finish({ ...row, delta: null, pct: null });
@@ -650,6 +653,7 @@ function consumeAcq(c, ctx, A) {
 }
 
 function enchantAcq(e, ctx, A) {
+  if (e.kind === "quest") return questEnchantAcq(e, ctx, A);
   if (e.kind === "item") {
     const opts = buyOptions(e.itemId, 1, ctx, A, e.name, { craftedBy: ctx.recipes[e.itemId] || ctx.enchantMats?.get(e.craftSpell)?.length ? null : e.craftedBy, vendor: e.vendor })
       .filter((o) => o.kind !== "unknown");
@@ -663,6 +667,31 @@ function enchantAcq(e, ctx, A) {
     return pickBest([{ kind: "enchant", where: "Enchanter", gold: null, hours: null, text: "Enchanter: materials unknown (Wowhead tooltip unavailable)" }], [], A);
   }
   return pickBest([matsOption(mats, ctx, A, "Enchanter", "Enchanter")], [], A);
+}
+
+/** An Arcanum from a Libram quest: the AH-buyable materials, plus the quest's hours (some materials can't be bought).
+ *  Buying the finished Arcanum on the AH is the alternative, if it's listed. */
+function questEnchantAcq(e, ctx, A) {
+  const q = ctx.forever.enchantQuests?.[String(e.itemId)];
+  const opts = buyOptions(e.itemId, 1, ctx, A, e.name).filter((o) => o.kind === "ah");
+  const where = `${e.questZone || q?.zone || "Quest"}`;
+  if (!q) {
+    opts.push({ kind: "quest", where, gold: null, hours: A.libramHours,
+      text: `Quest: ${e.questName || "unknown"}${e.questZone ? ` — ${e.questZone}` : ""} · materials not on file (data/forever_sources.json)` });
+  } else {
+    let gold = 0, complete = true;
+    const detail = q.materials.map((g) => {
+      if (!g.id) return `${g.qty} × ${g.name}: ${g.note || "not sold on the AH"} (in the quest time)`;
+      const unit = ctx.prices.get(g.id)?.buy || null;
+      if (!unit) complete = false;
+      gold += (unit || 0) * g.qty;
+      return `${g.qty} × ${g.name} @ ${fmtGold(unit)}${unit ? "" : " (no AH listing)"}`;
+    });
+    detail.push(`Turn in to ${q.npc} (${q.zone}): ~${A.libramHours} h including gathering what the AH doesn't sell`);
+    opts.push({ kind: "quest", where: q.zone, gold, hours: A.libramHours, detail,
+      text: `Quest: ${q.quest} (${q.zone}) · AH materials ${fmtGold(gold)} + ~${A.libramHours} h${complete ? "" : " — some materials unpriced"}` });
+  }
+  return pickBest(opts, [], A);
 }
 
 /** Materials (from a Wowhead recipe tooltip) at AH prices, plus the crafter tip. */
